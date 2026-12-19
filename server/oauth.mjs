@@ -49,5 +49,7 @@ export function configureOAuth(app,store,{publicUrl,encryptionKey,redirectUris=[
  const u=store.get('SELECT * FROM users WHERE email=? AND active=1',d.email.trim().toLowerCase());if(!u||!passwordMatches(d.password,u.password))return res.status(401).send('Invalid Fixl credentials. Go back and retry.');const code=secret();store.tx(()=>{store.run('DELETE FROM oauth_pending WHERE id=?',pending.id);store.run('INSERT INTO oauth_codes VALUES(?,?,?,?,?)',hashToken(code),pending.client_id,u.id,pending.params,Date.now()+120000)});res.clearCookie('fixl_oauth_nonce',{path:'/oauth/consent',secure,httpOnly:true,sameSite:'lax'});target.searchParams.set('code',code);res.redirect(303,target.href);
  });
  app.use(mcpAuthRouter({provider,issuerUrl:issuer,resourceServerUrl:resource,resourceName:'Fixl Artifact Hub',scopesSupported:[SCOPE]}));
- return {resource,metadata:getOAuthProtectedResourceMetadataUrl(resource).href};
+ // SDK versions differ: this helper may return a URL object or a plain string.
+ const prm=getOAuthProtectedResourceMetadataUrl(resource);
+ return {resource,metadata:typeof prm==='string'?prm:prm.href};
 }
