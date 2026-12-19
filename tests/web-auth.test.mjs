@@ -90,3 +90,22 @@ test('production JWT secret and Google callback configuration must be valid',()=
  assert.throws(()=>createApp(store,{google:{clientId}}),/GOOGLE_CLIENT_ID/);
  assert.throws(()=>createApp(store,{google:{clientId,clientSecret,redirectUri:'http://untrusted.example/api/auth/google/callback'}}),/GOOGLE_REDIRECT_URI/);
 });
+test('self-registration is opt-in, creates only employees, logs in, and enforces uniqueness',async()=>{
+ const disabled=await request('/api/register',{method:'POST',body:{name:'X',email:'nope@example.org',password:'Password123'}});
+ assert.equal(disabled.status,403); // off by default on the shared server
+ const s2=new Store(':memory:',{demo:false,adminEmail:'admin@example.org',adminPassword:'AdminPass!2026'});
+ const app=createApp(s2,{jwtSecret,allowSelfRegistration:true}).listen(0,'127.0.0.1');
+ await new Promise(r=>app.on('listening',r));const b2='http://127.0.0.1:'+app.address().port;
+ const post=(p,body)=>fetch(b2+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual'});
+ const health=await (await fetch(b2+'/api/health')).json();assert.equal(health.selfRegistration,true);
+ const r=await post('/api/register',{name:'Self User',email:'Self@Example.org',password:'Password123'});
+ assert.equal(r.status,201);const u=await r.json();assert.equal(u.role,'employee');assert.equal(u.email,'self@example.org');assert(!('password' in u));
+ const cs=r.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');assert.match(cs,/fixl_session=/);
+ const me=await fetch(b2+'/api/me',{headers:{Cookie:cs}});assert.equal(me.status,200);assert.equal((await me.json()).role,'employee');
+ assert.equal((await post('/api/register',{name:'Dup',email:'self@example.org',password:'Password123'})).status,409);
+ assert.equal((await post('/api/register',{name:'Short',email:'short@example.org',password:'short'})).status,400);
+ // role cannot be elevated via the payload
+ const sneaky=await post('/api/register',{name:'Sneaky',email:'sneaky@example.org',password:'Password123',role:'manager'});
+ assert.equal((await sneaky.json()).role,'employee');
+ await new Promise(r=>app.close(r));s2.close();
+});
