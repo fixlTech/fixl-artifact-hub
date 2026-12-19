@@ -1,0 +1,17 @@
+# Litestream configuration — continuously replicates the SQLite database to
+# S3-compatible object storage and restores it on boot. This gives the app
+# durable storage on an ephemeral/free container host with no app code change.
+# Values are injected from environment variables (see docker-entrypoint.sh).
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: s3
+        bucket: ${LITESTREAM_BUCKET}
+        path: ${LITESTREAM_PATH}
+        endpoint: ${LITESTREAM_ENDPOINT}
+        region: ${LITESTREAM_REGION}
+        access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+        secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+        # Retain recent snapshots; cheap for a small SQLite file.
+        retention: 72h
+        snapshot-interval: 1h

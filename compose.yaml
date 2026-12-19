@@ -1,0 +1,16 @@
+services:
+  artifact-hub:
+    build: .
+    env_file: .env
+    environment:
+      DEMO_MODE: "false"
+      HOST: "0.0.0.0"
+      PORT: "5050"
+      DB_PATH: /app/data/production.sqlite
+    ports:
+      - "127.0.0.1:5050:5050"
+    volumes:
+      - fixl-data:/app/data
+    restart: unless-stopped
+volumes:
+  fixl-data:

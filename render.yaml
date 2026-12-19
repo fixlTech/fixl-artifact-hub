@@ -1,0 +1,53 @@
+# Render Blueprint for Fixl Artifact Hub (free tier + Litestream persistence)
+# Docs: https://render.com/docs/blueprint-spec
+#
+# This runs on Render's FREE plan with NO persistent disk. Durability comes from
+# Litestream, which continuously replicates the SQLite database to S3-compatible
+# object storage and restores it on boot (see Dockerfile + docker-entrypoint.sh).
+#
+# Set the secret / storage env vars (sync: false) in the Render dashboard.
+# Without the LITESTREAM_* values the app still runs, but storage is EPHEMERAL.
+services:
+  - type: web
+    name: fixl-artifact-hub
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon            # change to frankfurt/singapore/ohio etc. if preferred
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DEMO_MODE
+        value: "false"
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "5050"
+      - key: DB_PATH
+        value: /app/data/production.sqlite
+      - key: SECURE_COOKIE
+        value: "true"
+      - key: NODE_ENV
+        value: production
+      # --- app secrets (set in dashboard) ---
+      - key: JWT_SECRET          # must be exactly 64 hex chars
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD      # at least 12 chars; cannot be a demo password
+        sync: false
+      - key: ALLOWED_ORIGINS     # final https URL, e.g. https://fixl-artifact-hub.onrender.com
+        sync: false
+      # --- Litestream object storage (set in dashboard; enables persistence) ---
+      - key: LITESTREAM_BUCKET
+        sync: false
+      - key: LITESTREAM_ENDPOINT        # e.g. https://s3.us-west-004.backblazeb2.com
+        sync: false
+      - key: LITESTREAM_REGION          # e.g. us-west-004 (or "auto" for R2)
+        sync: false
+      - key: LITESTREAM_ACCESS_KEY_ID
+        sync: false
+      - key: LITESTREAM_SECRET_ACCESS_KEY
+        sync: false
+      - key: LITESTREAM_PATH            # key prefix inside the bucket, e.g. production
+        value: production

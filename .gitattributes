@@ -1,0 +1,9 @@
+# Force LF for files consumed inside the Linux container, regardless of host OS.
+# CRLF in a shell script breaks the shebang; CRLF in these configs is unsafe.
+*.sh text eol=lf
+docker-entrypoint.sh text eol=lf
+litestream.yml text eol=lf
+Dockerfile text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.json text eol=lf
