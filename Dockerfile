@@ -11,6 +11,10 @@ FROM litestream/litestream:0.3.13 AS litestream
 FROM node:24-bookworm-slim
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=5050 DEMO_MODE=false DB_PATH=/app/data/production.sqlite
 WORKDIR /app
+# CA certificates are required for the Litestream (Go) binary to verify TLS when
+# talking to the S3-compatible object store; the slim base image omits them.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 RUN npm ci --omit=dev && mkdir -p /app/data && chown -R node:node /app
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
