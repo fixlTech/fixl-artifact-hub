@@ -16,6 +16,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "express": "^5.1.0",
     "jose": "^6.3.1",
