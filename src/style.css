@@ -43,3 +43,6 @@
 .chat-input{display:flex;gap:8px;padding:12px;border-top:1px solid #eef0f5}
 .chat-input input{flex:1;padding:10px;border:1px solid #d9dce6;border-radius:8px;font:inherit}
 @media(max-width:480px){.chat-panel{right:8px;left:8px;width:auto}}
+.chat-head-title{min-width:0}
+.chat-model{margin-left:auto;font:inherit;font-size:12px;padding:5px 6px;border:1px solid #d9dce6;border-radius:7px;background:#fff;color:#34364a;max-width:140px}
+.chat-head .icon-btn{margin-left:6px}

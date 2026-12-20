@@ -4,7 +4,11 @@ import Anthropic from '@anthropic-ai/sdk';
 // the MCP server uses, but authenticated with the signed-in user's session
 // cookie — so every role/project/permission check is enforced automatically and
 // the model can only do what the user could do (read, draft, update, submit —
-// never publish). The org's Anthropic API key powers the calls.
+// never publish). Responses stream back over Server-Sent Events. The org's
+// Anthropic API key powers the calls.
+
+// Models the in-app chat may use (user-selectable in the widget).
+export const CHAT_MODELS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5'];
 
 const TRACKER_ROW = {
   type: 'object',
@@ -69,6 +73,7 @@ export async function handleChat(req, res, {apiKey, model}) {
     return res.status(400).json({error: 'messages must be a non-empty array of {role, content} items'});
   }
   if (messages.length > 40) return res.status(400).json({error: 'Conversation too long; start a new chat.'});
+  const chosen = CHAT_MODELS.includes(req.body?.model) ? req.body.model : (CHAT_MODELS.includes(model) ? model : 'claude-opus-4-8');
 
   const client = new Anthropic({apiKey});
   const base = 'http://127.0.0.1:' + req.socket.localPort;
@@ -81,29 +86,43 @@ export async function handleChat(req, res, {apiKey, model}) {
   };
   const toolDefs = TOOLS.map(({name, description, input_schema}) => ({name, description, input_schema}));
   const convo = messages.map(m => ({role: m.role, content: m.content}));
-  const toolCalls = [];
 
-  for (let step = 0; step < 10; step++) {
-    const resp = await client.messages.create({model, max_tokens: 4096, system: SYSTEM, tools: toolDefs, messages: convo});
-    convo.push({role: 'assistant', content: resp.content});
-    if (resp.stop_reason !== 'tool_use') {
-      const reply = resp.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-      return res.json({reply: reply || '(no response)', toolCalls});
-    }
-    const results = [];
-    for (const block of resp.content) {
-      if (block.type !== 'tool_use') continue;
-      const tool = TOOLS.find(t => t.name === block.name);
-      toolCalls.push(block.name);
-      if (!tool) { results.push({type: 'tool_result', tool_use_id: block.id, content: 'Unknown tool', is_error: true}); continue; }
-      try {
-        const out = await tool.exec(call, block.input || {});
-        results.push({type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out)});
-      } catch (e) {
-        results.push({type: 'tool_result', tool_use_id: block.id, content: String(e.message || e), is_error: true});
+  // Stream responses over SSE so tokens appear live.
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  const sse = obj => { res.write('data: ' + JSON.stringify(obj) + '\n\n'); };
+  sse({type: 'model', model: chosen});
+
+  try {
+    for (let step = 0; step < 10; step++) {
+      const stream = client.messages.stream({model: chosen, max_tokens: 4096, system: SYSTEM, tools: toolDefs, messages: convo});
+      stream.on('text', d => sse({type: 'text', text: d}));
+      const resp = await stream.finalMessage();
+      convo.push({role: 'assistant', content: resp.content});
+      if (resp.stop_reason !== 'tool_use') { sse({type: 'done'}); return res.end(); }
+      const results = [];
+      for (const block of resp.content) {
+        if (block.type !== 'tool_use') continue;
+        const tool = TOOLS.find(t => t.name === block.name);
+        sse({type: 'tool', name: block.name});
+        if (!tool) { results.push({type: 'tool_result', tool_use_id: block.id, content: 'Unknown tool', is_error: true}); continue; }
+        try {
+          const out = await tool.exec(call, block.input || {});
+          results.push({type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out)});
+        } catch (e) {
+          results.push({type: 'tool_result', tool_use_id: block.id, content: String(e.message || e), is_error: true});
+        }
       }
+      convo.push({role: 'user', content: results});
     }
-    convo.push({role: 'user', content: results});
+    sse({type: 'text', text: '\n\n(Stopped after several steps — please narrow the request.)'});
+    sse({type: 'done'});
+    res.end();
+  } catch (e) {
+    sse({type: 'error', error: String(e?.message || e)});
+    res.end();
   }
-  return res.json({reply: 'I stopped after several steps without finishing. Please narrow the request.', toolCalls});
 }
