@@ -51,3 +51,4 @@
 .sidebar::-webkit-scrollbar-thumb{background:#d4d7e2;border-radius:4px}
 .sidebar::-webkit-scrollbar-thumb:hover{background:#b9bdcc}
 .sidebar::-webkit-scrollbar-track{background:transparent}
+.sidebar-bottom{position:sticky;bottom:0;background:#fcfcfe;z-index:2}
