@@ -23,7 +23,7 @@ export function createWebAuth(store,{jwtSecret,secureCookie=false,demo=true}={})
 }
 
 // Google OIDC authentication is separate from Claude's MCP OAuth authorization server.
-export function configureGoogle(app,store,web,{clientId,clientSecret,redirectUri,allowedDomain,fetcher=fetch,secureCookie=false}={}){
+export function configureGoogle(app,store,web,{clientId,clientSecret,redirectUri,allowedDomain,fetcher=fetch,secureCookie=false,allowSelfRegistration=false}={}){
  if(!clientId&&!clientSecret&&!redirectUri)return false;
  if(!clientId||!clientSecret||!redirectUri)throw Error('Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI together');
  const callback=new URL(redirectUri);
@@ -62,8 +62,9 @@ export function configureGoogle(app,store,web,{clientId,clientSecret,redirectUri
    // Google is authoritative for Gmail and managed Workspace addresses; do not auto-link arbitrary third-party email.
    const workspace=typeof p.hd==='string'&&p.hd.length>0&&email.endsWith('@'+p.hd.toLowerCase());
    if(p.nonce!==pending.nonce||p.email_verified!==true||!email||typeof p.sub!=='string'||!p.sub||p.sub.length>255||(p.azp&&p.azp!==clientId)||(Array.isArray(p.aud)&&p.aud.length>1&&p.azp!==clientId)||(!email.endsWith('@gmail.com')&&!workspace)||(domain&&(!workspace||p.hd.toLowerCase()!==domain)))return link(res,'Use a verified, authorized Google or Google Workspace account.');
-   const user=store.googleLogin(email,p.sub);
-   if(!user)return link(res,'Your Google email is not authorized. Ask your manager to add you to Fixl.');
+   let user=store.googleLogin(email,p.sub);
+   if(!user&&allowSelfRegistration){try{store.addUser({name:(typeof p.name==='string'&&p.name.trim())?p.name.trim().slice(0,100):email.split('@')[0],email,role:'employee',password:secret()})}catch{}user=store.googleLogin(email,p.sub)}
+   if(!user)return link(res,'No Fixl account for this Google email. Create an account first (or ask your manager), then sign in with Google.');
    // Do not retain Google's ID, access or refresh tokens.
    await web.logout(req,res);const session=store.createSession(user.id);await web.issue(res,session.user,session.token);res.redirect(303,redirectOrigin+'/');
   }catch{return link(res,'Google sign-in could not be verified. Please try again.')}

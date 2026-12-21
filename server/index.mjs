@@ -19,7 +19,7 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  const manager=(req,res,next)=>{store.manager(req.user);next()};
  const oauth=oauthOptions?configureOAuth(app,store,oauthOptions):null;
  const rate=new Map();
- const googleConfig=configureGoogle(app,store,web,{...google,secureCookie});
+ const googleConfig=configureGoogle(app,store,web,{...google,secureCookie,allowSelfRegistration});
  app.get('/api/health',(_,res)=>res.json({status:'ok',demo,googleEnabled:!!googleConfig,googleStartUrl:googleConfig?.startUrl||null,selfRegistration:allowSelfRegistration,employeeProjects:allowEmployeeProjects,aiChat:!!ai.apiKey}));
  app.post('/api/auth/refresh',async(req,res)=>res.json(await web.refresh(req,res)));
  app.post('/api/logout',async(req,res)=>{await web.logout(req,res);res.json({ok:true})});
