@@ -38,3 +38,34 @@ test('employee self-service projects are opt-in; creator owns it, manager sees i
  assert.equal((await rq('/artifacts/'+art.data.artifact.id+'/versions/'+art.data.version.id+'/review',e2,'POST',{action:'approve'})).status,403); // employee cannot publish
  await new Promise(r=>app.close(r));s2.close();
 });
+
+test('direct employee publish is opt-in; author is recorded, publishes without manager, blocks others',async()=>{
+ assert.equal((await req('/artifacts/x/versions/y/publish',emp,'POST',{})).status,403); // disabled on the shared server
+ const s3=new Store(':memory:');const app=createApp(s3,{allowEmployeeProjects:true,allowEmployeePublish:true}).listen(0,'127.0.0.1');
+ await new Promise(r=>app.on('listening',r));const b3='http://127.0.0.1:'+app.address().port;
+ const lg=async n=>(await fetch(b3+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:n+'@fixl.test',password:'FixlDemo!2026'})})).headers.get('set-cookie').split(';')[0];
+ const rq=async(path,cookie,method='GET',body)=>{const r=await fetch(b3+'/api'+path,{method,headers:{Cookie:cookie,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()}};
+ const e3=await lg('harish'),n3=await lg('narendra');
+ assert.equal((await (await fetch(b3+'/api/health')).json()).employeePublish,true);
+ const pid=(await rq('/projects/mine',e3,'POST',{name:'Harish direct'})).data.id;
+ const art=(await rq('/artifacts',e3,'POST',{projectId:pid,title:'Status',content})).data;
+ const aid=art.artifact.id,v1=art.version.id;
+ const pub=await rq('/artifacts/'+aid+'/versions/'+v1+'/publish',e3,'POST',{}); // employee publishes with no manager
+ assert.equal(pub.status,200);assert.equal(pub.data.state,'published');
+ const det=(await rq('/artifacts/'+aid,e3)).data;
+ assert.equal(det.artifact.published_id,v1); // it is now the current published version
+ assert.equal(det.versions.find(v=>v.id===v1).author,'Harish'); // attribution: who did it
+ assert((await rq('/activity',e3)).data.some(l=>l.action==='published'&&l.actor==='Harish')); // activity shows the employee published
+ // A non-member cannot publish in this project, and no one can publish someone else's draft.
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1+'/publish',n3,'POST',{})).status,403); // narendra has no access
+ // Second version: draft on top of published, then self-publish supersedes v1.
+ const d2=(await rq('/artifacts/'+aid+'/drafts',e3,'POST',{content:{type:'text',source:'updated'},baseVersionId:v1})).data;
+ const pub2=await rq('/artifacts/'+aid+'/versions/'+d2.id+'/publish',e3,'POST',{});assert.equal(pub2.status,200);
+ const det2=(await rq('/artifacts/'+aid,e3)).data;assert.equal(det2.artifact.published_id,d2.id);
+ assert.equal(det2.versions.find(v=>v.id===v1).state,'superseded');
+ // Integration tokens still cannot publish (publishing is a human session action).
+ const tok=(await rq('/tokens',e3,'POST',{label:'t'})).data.token;
+ const tokPub=await fetch(b3+'/api/artifacts/'+aid+'/versions/'+d2.id+'/publish',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:'{}'});
+ assert.equal(tokPub.status,403); // valid token, but the publish route is outside the token allowlist
+ await new Promise(r=>app.close(r));s3.close();
+});
