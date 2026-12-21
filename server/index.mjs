@@ -47,6 +47,8 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.post('/api/artifacts/:id/drafts',(req,res)=>res.status(201).json(store.draft(req.user,req.params.id,req.body)));
  app.put('/api/artifacts/:id/versions/:v',(req,res)=>res.json(store.updateDraft(req.user,req.params.id,req.params.v,req.body)));
  app.post('/api/artifacts/:id/versions/:v/submit',(req,res)=>res.json(store.submit(req.user,req.params.id,req.params.v)));
+ // Recall a version from review back to an editable draft (author or manager). No manager approval needed; outside the token allowlist.
+ app.post('/api/artifacts/:id/versions/:v/recall',(req,res)=>res.json(store.recall(req.user,req.params.id,req.params.v)));
  // Direct self-publish (opt-in via ALLOW_EMPLOYEE_PUBLISH). Managers may always publish their own draft; the author is recorded. Integration tokens cannot reach this route.
  app.post('/api/artifacts/:id/versions/:v/publish',(req,res)=>{if(req.user.role!=='manager'&&!allowEmployeePublish)fail(403,'Direct publishing is disabled; submit for manager review instead');res.json(store.publishOwn(req.user,req.params.id,req.params.v))});
  app.post('/api/artifacts/:id/versions/:v/review',manager,(req,res)=>{const {action,note}=z.object({action:z.enum(['approve','changes']),note:z.string().max(2000).default('')}).parse(req.body);res.json(store.review(req.user,req.params.id,req.params.v,action,note))});

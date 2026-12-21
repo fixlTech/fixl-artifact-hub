@@ -58,12 +58,23 @@ const TOOLS = [
   {name: 'create_artifact', description: 'Import a new tracker, HTML, or text artifact into a project as an unpublished draft.', input_schema: {type: 'object', properties: {projectId: S, title: S, content: CONTENT}, required: ['projectId', 'title', 'content']}, exec: (c, a) => c('POST', '/api/artifacts', {projectId: a.projectId, title: a.title, content: a.content, origin: 'claude'})},
   {name: 'create_draft', description: 'Save a new artifact version. First get the artifact, preserve existing data, and use its current published id as baseVersionId (null if none). Cite evidence; never claim unverified progress.', input_schema: {type: 'object', properties: {artifactId: S, ...DRAFT_PROPS}, required: ['artifactId', 'content', 'baseVersionId']}, exec: (c, a) => c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/drafts', {content: a.content, summary: a.summary, evidence: a.evidence, baseVersionId: a.baseVersionId, origin: 'claude'})},
   {name: 'update_draft', description: 'Update your own draft with full replacement content. Supply the current published base version.', input_schema: {type: 'object', properties: {artifactId: S, versionId: S, ...DRAFT_PROPS}, required: ['artifactId', 'versionId', 'content', 'baseVersionId']}, exec: (c, a) => c('PUT', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(a.versionId), {content: a.content, summary: a.summary, evidence: a.evidence, baseVersionId: a.baseVersionId, origin: 'claude'})},
-  {name: 'patch_artifact', description: 'Efficiently edit an existing HTML or text artifact by applying exact find/replace substitutions to its CURRENT PUBLISHED source, saving the result as a NEW DRAFT. Strongly preferred over create_draft for targeted edits (e.g. changing a date, label, or a section) because you do NOT resend the whole document — this avoids hitting the output length limit on large pages. Fetches the current source and rebases automatically. Only for html/text artifacts (use create_draft for trackers).', input_schema: {type: 'object', properties: {artifactId: S, replacements: {type: 'array', minItems: 1, description: 'Substitutions applied in order to the current source.', items: {type: 'object', properties: {find: {type: 'string', description: 'Exact substring present in the current source.'}, replace: {type: 'string', description: 'Text to put in its place.'}, all: {type: 'boolean', description: 'Replace every occurrence (default true); false replaces only the first.'}}, required: ['find', 'replace']}}, summary: {type: 'string', description: 'Short summary of the change.'}, evidence: {type: 'array', items: {type: 'string'}}}, required: ['artifactId', 'replacements']}, exec: async (c, a) => {
+  {name: 'patch_artifact', description: 'Efficiently edit an existing HTML or text artifact by applying exact find/replace substitutions to its CURRENT PUBLISHED source, saving the result as a NEW DRAFT. Strongly preferred over create_draft for targeted edits (e.g. changing a date, label, or a section) because you do NOT resend the whole document — this avoids hitting the output length limit on large pages. Works whether or not the artifact has a published version: with a published version it saves a new draft; with no published version it edits your existing editable draft in place (no token cost — you only send the find/replace strings). Only for html/text artifacts (use create_draft for trackers). If the only version is awaiting review, call recall_submission first.', input_schema: {type: 'object', properties: {artifactId: S, replacements: {type: 'array', minItems: 1, description: 'Substitutions applied in order to the current source.', items: {type: 'object', properties: {find: {type: 'string', description: 'Exact substring present in the current source.'}, replace: {type: 'string', description: 'Text to put in its place.'}, all: {type: 'boolean', description: 'Replace every occurrence (default true); false replaces only the first.'}}, required: ['find', 'replace']}}, summary: {type: 'string', description: 'Short summary of the change.'}, evidence: {type: 'array', items: {type: 'string'}}}, required: ['artifactId', 'replacements']}, exec: async (c, a) => {
     const d = await c('GET', '/api/artifacts/' + encodeURIComponent(a.artifactId));
     const pub = d && d.published;
-    if (!pub || !pub.content) throw new Error('Artifact has no published version to patch. Use create_draft to add the first version, or update_draft to change an existing draft.');
-    if (pub.content.type !== 'html' && pub.content.type !== 'text') throw new Error('patch_artifact only edits html or text artifacts; this is a ' + pub.content.type + ' artifact — use create_draft/update_draft instead.');
-    let source = pub.content.source;
+    const publishedId = d && d.artifact ? (d.artifact.published_id || null) : null;
+    let srcContent, target;
+    if (pub && pub.content) { srcContent = pub.content; target = {mode: 'create'}; }
+    else {
+      const editable = (d.versions || []).filter(v => ['draft', 'changes_requested'].includes(v.state));
+      if (!editable.length) {
+        const review = (d.versions || []).find(v => v.state === 'review');
+        throw new Error(review ? 'The only version (v' + review.number + ') is awaiting manager review and is locked for editing. Call recall_submission for this version first to return it to draft, then patch again.' : 'This artifact has no published version and no editable draft. Use create_artifact or create_draft to add content first.');
+      }
+      const full = await c('GET', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(editable[0].id));
+      srcContent = full.content; target = {mode: 'update', versionId: editable[0].id};
+    }
+    if (srcContent.type !== 'html' && srcContent.type !== 'text') throw new Error('patch_artifact only edits html or text artifacts; this is a ' + srcContent.type + ' artifact — use create_draft/update_draft instead.');
+    let source = srcContent.source;
     const report = [];
     for (const r of (a.replacements || [])) {
       if (typeof r?.find !== 'string' || typeof r?.replace !== 'string') throw new Error('Each replacement needs string "find" and "replace".');
@@ -73,21 +84,27 @@ const TOOLS = [
       else { source = source.split(r.find).join(r.replace); report.push({find: r.find, replaced: count}); }
     }
     if (report.every(x => x.replaced === 0)) throw new Error('None of the find strings were present; nothing changed. Call get_artifact and copy the exact text to replace.');
-    const draft = await c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/drafts', {content: {type: pub.content.type, source}, summary: a.summary, evidence: a.evidence, baseVersionId: pub.id, origin: 'claude'});
-    return {draft, replacements: report, newLength: source.length};
+    const body = {content: {type: srcContent.type, source}, summary: a.summary, evidence: a.evidence, baseVersionId: publishedId, origin: 'claude'};
+    const draft = target.mode === 'create'
+      ? await c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/drafts', body)
+      : await c('PUT', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(target.versionId), body);
+    return {draft, replacements: report, newLength: source.length, mode: target.mode};
   }},
+  {name: 'recall_submission', description: 'Return your own version that is awaiting manager review back to an editable draft, so it can be changed again — no manager action needed. Use this when a version is in the "review" state and the user wants to edit it. Only the author (or a manager) can recall. After recalling, use patch_artifact or update_draft to apply the change.', input_schema: {type: 'object', properties: {artifactId: S, versionId: S}, required: ['artifactId', 'versionId']}, exec: (c, a) => c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(a.versionId) + '/recall', {})},
   {name: 'submit_for_review', description: 'Submit your saved draft for manager review. Confirm with the user before calling. Does not publish.', input_schema: {type: 'object', properties: {artifactId: S, versionId: S}, required: ['artifactId', 'versionId']}, exec: (c, a) => c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(a.versionId) + '/submit', {})}
 ];
 
 const SYSTEM = `You are the Fixl Artifact Hub assistant, embedded in the app and acting on behalf of the signed-in user using their own permissions and project access.
 
-You can: read projects, artifacts, versions and repository evidence; create and update drafts; and submit a draft for manager review. You CANNOT publish — publishing is a human manager action in the app. You have no direct access to the user's local files or repositories; repository references are pointers only, and commit activity is not proof of completion.
+You can: read projects, artifacts, versions and repository evidence; create and update drafts; recall your own version from review back to an editable draft; and submit a draft for manager review. You CANNOT publish — publishing happens in the app (a human clicks Publish). You have no direct access to the user's local files or repositories; repository references are pointers only, and commit activity is not proof of completion.
 
 Guidelines:
 - Use the tools to ground every answer in real data; do not guess ids — list first, then act.
 - To edit an existing html or text artifact (change a date, label, wording, or a section), ALWAYS use patch_artifact with precise find/replace substitutions. Do NOT rewrite the whole document with create_draft — large pages exceed the output limit and the edit silently fails. Copy the exact text to change from get_artifact.
 - Use create_draft only to import a brand-new artifact, and update_draft only to change your own existing draft; use these for trackers.
 - When editing a tracker, first get the artifact, preserve existing rows, and pass its current published id as baseVersionId (null if unpublished).
+- If an edit is blocked because the only version is awaiting review (locked), call recall_submission on that version to return it to draft (no manager needed), then apply the edit. Do this automatically when the user clearly wants to change that artifact.
+- After you save or update a draft, tell the user it is saved and that they can publish it in the app when ready (publishing is done there, not by you).
 - Never invent progress. Put supporting references in the evidence array; if evidence is unavailable, say so.
 - Always confirm with the user before calling submit_for_review.
 - Be concise. If a tool returns a permission error, explain it plainly rather than retrying blindly.`;

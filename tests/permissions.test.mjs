@@ -69,3 +69,27 @@ test('direct employee publish is opt-in; author is recorded, publishes without m
  assert.equal(tokPub.status,403); // valid token, but the publish route is outside the token allowlist
  await new Promise(r=>app.close(r));s3.close();
 });
+
+test('author recalls an in-review version without a manager, then edits and publishes; review can also be published directly',async()=>{
+ const s4=new Store(':memory:');const app=createApp(s4,{allowEmployeeProjects:true,allowEmployeePublish:true}).listen(0,'127.0.0.1');
+ await new Promise(r=>app.on('listening',r));const b4='http://127.0.0.1:'+app.address().port;
+ const lg=async n=>(await fetch(b4+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:n+'@fixl.test',password:'FixlDemo!2026'})})).headers.get('set-cookie').split(';')[0];
+ const rq=async(path,cookie,method='GET',body)=>{const r=await fetch(b4+'/api'+path,{method,headers:{Cookie:cookie,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()}};
+ const e4=await lg('harish'),n4=await lg('narendra');
+ const pid=(await rq('/projects/mine',e4,'POST',{name:'Recall test'})).data.id;
+ const art=(await rq('/artifacts',e4,'POST',{projectId:pid,title:'DSR',content:{type:'html',source:'<h1>Year 2026</h1>'}})).data;
+ const aid=art.artifact.id,v1=art.version.id;
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1+'/submit',e4,'POST',{})).status,200); // v1 → review
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1,e4,'PUT',{content:{type:'html',source:'x'},baseVersionId:null})).status,409); // locked while in review
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1+'/recall',n4,'POST',{})).status,403); // non-member cannot recall
+ const rc=await rq('/artifacts/'+aid+'/versions/'+v1+'/recall',e4,'POST',{});assert.equal(rc.status,200);assert.equal(rc.data.state,'draft'); // author recalls, no manager
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1,e4,'PUT',{content:{type:'html',source:'<h1>Year 2027</h1>'},baseVersionId:null})).status,200); // now editable
+ const pub=await rq('/artifacts/'+aid+'/versions/'+v1+'/publish',e4,'POST',{});assert.equal(pub.status,200);assert.equal(pub.data.state,'published');
+ assert.equal((await rq('/artifacts/'+aid+'/versions/'+v1+'/recall',e4,'POST',{})).status,409); // cannot recall a non-review version
+ // A second artifact: submit then publish DIRECTLY from review (self-approve) without recalling.
+ const art2=(await rq('/artifacts',e4,'POST',{projectId:pid,title:'DSR2',content:{type:'text',source:'draft'}})).data;
+ const a2=art2.artifact.id,w1=art2.version.id;
+ assert.equal((await rq('/artifacts/'+a2+'/versions/'+w1+'/submit',e4,'POST',{})).status,200);
+ assert.equal((await rq('/artifacts/'+a2+'/versions/'+w1+'/publish',e4,'POST',{})).status,200); // review → published directly
+ await new Promise(r=>app.close(r));s4.close();
+});
