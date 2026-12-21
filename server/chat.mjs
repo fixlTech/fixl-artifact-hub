@@ -10,6 +10,12 @@ import Anthropic from '@anthropic-ai/sdk';
 // Models the in-app chat may use (user-selectable in the widget).
 export const CHAT_MODELS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5'];
 
+// Output budget per model. Editing an HTML/text artifact can require re-emitting
+// the whole document inside a create_draft tool call, so 4096 is far too small —
+// a large page gets truncated mid-tool-call (stop_reason "max_tokens") and nothing
+// is saved. These are well within each model's supported output size.
+const MAX_TOKENS = {'claude-opus-4-8': 32000, 'claude-sonnet-4-6': 32000, 'claude-haiku-4-5': 8192};
+
 const TRACKER_ROW = {
   type: 'object',
   properties: {
@@ -52,6 +58,24 @@ const TOOLS = [
   {name: 'create_artifact', description: 'Import a new tracker, HTML, or text artifact into a project as an unpublished draft.', input_schema: {type: 'object', properties: {projectId: S, title: S, content: CONTENT}, required: ['projectId', 'title', 'content']}, exec: (c, a) => c('POST', '/api/artifacts', {projectId: a.projectId, title: a.title, content: a.content, origin: 'claude'})},
   {name: 'create_draft', description: 'Save a new artifact version. First get the artifact, preserve existing data, and use its current published id as baseVersionId (null if none). Cite evidence; never claim unverified progress.', input_schema: {type: 'object', properties: {artifactId: S, ...DRAFT_PROPS}, required: ['artifactId', 'content', 'baseVersionId']}, exec: (c, a) => c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/drafts', {content: a.content, summary: a.summary, evidence: a.evidence, baseVersionId: a.baseVersionId, origin: 'claude'})},
   {name: 'update_draft', description: 'Update your own draft with full replacement content. Supply the current published base version.', input_schema: {type: 'object', properties: {artifactId: S, versionId: S, ...DRAFT_PROPS}, required: ['artifactId', 'versionId', 'content', 'baseVersionId']}, exec: (c, a) => c('PUT', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(a.versionId), {content: a.content, summary: a.summary, evidence: a.evidence, baseVersionId: a.baseVersionId, origin: 'claude'})},
+  {name: 'patch_artifact', description: 'Efficiently edit an existing HTML or text artifact by applying exact find/replace substitutions to its CURRENT PUBLISHED source, saving the result as a NEW DRAFT. Strongly preferred over create_draft for targeted edits (e.g. changing a date, label, or a section) because you do NOT resend the whole document — this avoids hitting the output length limit on large pages. Fetches the current source and rebases automatically. Only for html/text artifacts (use create_draft for trackers).', input_schema: {type: 'object', properties: {artifactId: S, replacements: {type: 'array', minItems: 1, description: 'Substitutions applied in order to the current source.', items: {type: 'object', properties: {find: {type: 'string', description: 'Exact substring present in the current source.'}, replace: {type: 'string', description: 'Text to put in its place.'}, all: {type: 'boolean', description: 'Replace every occurrence (default true); false replaces only the first.'}}, required: ['find', 'replace']}}, summary: {type: 'string', description: 'Short summary of the change.'}, evidence: {type: 'array', items: {type: 'string'}}}, required: ['artifactId', 'replacements']}, exec: async (c, a) => {
+    const d = await c('GET', '/api/artifacts/' + encodeURIComponent(a.artifactId));
+    const pub = d && d.published;
+    if (!pub || !pub.content) throw new Error('Artifact has no published version to patch. Use create_draft to add the first version, or update_draft to change an existing draft.');
+    if (pub.content.type !== 'html' && pub.content.type !== 'text') throw new Error('patch_artifact only edits html or text artifacts; this is a ' + pub.content.type + ' artifact — use create_draft/update_draft instead.');
+    let source = pub.content.source;
+    const report = [];
+    for (const r of (a.replacements || [])) {
+      if (typeof r?.find !== 'string' || typeof r?.replace !== 'string') throw new Error('Each replacement needs string "find" and "replace".');
+      if (r.find === '') throw new Error('"find" cannot be empty.');
+      const count = source.split(r.find).length - 1;
+      if (r.all === false) { const i = source.indexOf(r.find); if (i >= 0) source = source.slice(0, i) + r.replace + source.slice(i + r.find.length); report.push({find: r.find, replaced: i >= 0 ? 1 : 0}); }
+      else { source = source.split(r.find).join(r.replace); report.push({find: r.find, replaced: count}); }
+    }
+    if (report.every(x => x.replaced === 0)) throw new Error('None of the find strings were present; nothing changed. Call get_artifact and copy the exact text to replace.');
+    const draft = await c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/drafts', {content: {type: pub.content.type, source}, summary: a.summary, evidence: a.evidence, baseVersionId: pub.id, origin: 'claude'});
+    return {draft, replacements: report, newLength: source.length};
+  }},
   {name: 'submit_for_review', description: 'Submit your saved draft for manager review. Confirm with the user before calling. Does not publish.', input_schema: {type: 'object', properties: {artifactId: S, versionId: S}, required: ['artifactId', 'versionId']}, exec: (c, a) => c('POST', '/api/artifacts/' + encodeURIComponent(a.artifactId) + '/versions/' + encodeURIComponent(a.versionId) + '/submit', {})}
 ];
 
@@ -61,6 +85,8 @@ You can: read projects, artifacts, versions and repository evidence; create and 
 
 Guidelines:
 - Use the tools to ground every answer in real data; do not guess ids — list first, then act.
+- To edit an existing html or text artifact (change a date, label, wording, or a section), ALWAYS use patch_artifact with precise find/replace substitutions. Do NOT rewrite the whole document with create_draft — large pages exceed the output limit and the edit silently fails. Copy the exact text to change from get_artifact.
+- Use create_draft only to import a brand-new artifact, and update_draft only to change your own existing draft; use these for trackers.
 - When editing a tracker, first get the artifact, preserve existing rows, and pass its current published id as baseVersionId (null if unpublished).
 - Never invent progress. Put supporting references in the evidence array; if evidence is unavailable, say so.
 - Always confirm with the user before calling submit_for_review.
@@ -98,11 +124,15 @@ export async function handleChat(req, res, {apiKey, model}) {
 
   try {
     for (let step = 0; step < 10; step++) {
-      const stream = client.messages.stream({model: chosen, max_tokens: 4096, system: SYSTEM, tools: toolDefs, messages: convo});
+      const stream = client.messages.stream({model: chosen, max_tokens: MAX_TOKENS[chosen] || 8192, system: SYSTEM, tools: toolDefs, messages: convo});
       stream.on('text', d => sse({type: 'text', text: d}));
       const resp = await stream.finalMessage();
       convo.push({role: 'assistant', content: resp.content});
-      if (resp.stop_reason !== 'tool_use') { sse({type: 'done'}); return res.end(); }
+      if (resp.stop_reason !== 'tool_use') {
+        if (resp.stop_reason === 'max_tokens') sse({type: 'text', text: '\n\n⚠️ Reply hit the length limit before finishing. For a large document, ask me to change only the specific parts — I patch them in place instead of rewriting the whole page.'});
+        sse({type: 'done'});
+        return res.end();
+      }
       const results = [];
       for (const block of resp.content) {
         if (block.type !== 'tool_use') continue;
