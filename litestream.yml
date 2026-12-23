@@ -12,6 +12,9 @@ dbs:
         region: ${LITESTREAM_REGION}
         access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
         secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
-        # Retain recent snapshots; cheap for a small SQLite file.
-        retention: 72h
+        # Retain 30 days of history. The Trash has a permanent "Delete forever",
+        # so a mistaken purge must stay recoverable for more than a few days.
+        # Snapshots stay hourly to keep the restore on boot (and so the cold
+        # start) fast; revisit the interval if the database ever grows large.
+        retention: 720h
         snapshot-interval: 1h
