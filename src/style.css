@@ -95,3 +95,47 @@
 .attach-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;background:#eef0f5;color:#454b60;border-radius:6px;padding:3px 4px 3px 7px;max-width:100%}
 .attach-chip button{border:0;background:transparent;color:#737a90;font-size:14px;line-height:1;padding:0 3px}
 .attach-chip button:hover{color:#b53641}
+
+/* Live activity while Claude is still working: it must stay visible after the
+   first words arrive, because tool calls can take far longer than the text. */
+.chat-working{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:12px;color:var(--muted,#64748b)}
+.chat-working svg{animation:chat-spin 1s linear infinite;flex:none}
+@keyframes chat-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.chat-working svg{animation:none}}
+
+/* ---- Change summary in the Versions tab ---------------------------------- */
+/* Raw markup told the reader nothing, so the source is now opt-in. */
+.doc-diff{display:flex;flex-direction:column;gap:12px}
+.diff-summary{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:12px 14px;border:1px solid var(--border,#e2e8f0);border-radius:10px;background:var(--surface-2,#f8fafc)}
+.diff-summary p{margin:0;font-size:13.5px;line-height:1.5}
+
+/* ---- Share dialog -------------------------------------------------------- */
+.share-block{padding:14px 0;border-top:1px solid var(--border,#e2e8f0)}
+.share-block:first-child{border-top:0;padding-top:0}
+.share-block h4{display:flex;align-items:center;gap:7px;margin:0 0 4px;font-size:14px}
+.share-block p.muted{margin:0 0 10px;font-size:12.5px;line-height:1.5}
+.share-row{display:flex;gap:8px;align-items:center}
+.share-row input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+  padding:8px 10px;border:1px solid var(--border,#e2e8f0);border-radius:8px;background:var(--surface,#fff)}
+.share-fresh{margin-bottom:10px;padding:10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:8px}
+.share-fresh p{margin:0 0 8px;font-size:12.5px;color:#166534;font-weight:600}
+.share-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.share-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;
+  padding:8px 10px;border:1px solid var(--border,#e2e8f0);border-radius:8px}
+.text-button.danger{color:#b91c1c}
+
+/* ---- Standalone shared document ------------------------------------------ */
+/* Deliberately bare: the document, and nothing else around it. */
+.shared-page{min-height:100vh;display:flex;flex-direction:column;background:var(--surface-2,#f8fafc)}
+.shared-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:18px 24px;background:var(--surface,#fff);border-bottom:1px solid var(--border,#e2e8f0)}
+.shared-head h1{margin:0;font-size:19px}
+.shared-head p{margin:3px 0 0;font-size:12.5px;color:var(--muted,#64748b)}
+.shared-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.shared-body{flex:1;display:flex;min-height:0;padding:0}
+.shared-frame{flex:1;border:0;width:100%;min-height:calc(100vh - 78px);background:#fff}
+.shared-body .tracker,.shared-body .text-preview{flex:1;padding:24px;overflow:auto}
+.shared-empty{margin:auto;padding:40px;text-align:center;color:var(--muted,#64748b)}
+.shared-empty h1{margin:0 0 6px;font-size:20px;color:var(--text,#0f172a)}
+@media (max-width:700px){.shared-head{padding:14px 16px}.shared-body .tracker,.shared-body .text-preview{padding:16px}}

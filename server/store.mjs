@@ -6,6 +6,7 @@ import {z} from 'zod';
 import {contributor,allPermissions,permissionSchema,contextSchema} from './permissions.mjs';
 import {installFeatures,notifyEvent,cloneAttachments} from './features.mjs';
 import {installCollab} from './collab.mjs';
+import {installShares} from './shares.mjs';
 import {installOAuthTables,oauthUser} from './oauth.mjs';
 export const uid=()=>randomUUID();
 export const now=()=>new Date().toISOString();
@@ -19,7 +20,7 @@ const json=s=>JSON.parse(s);
 const str=(v)=>JSON.stringify(v);
 const text=z.string().trim().min(1).max(200);
 const row=z.object({id:z.string().min(1).max(100),feature:text,owner:text,status:z.enum(['Not started','In progress','Blocked','Complete']),progress:z.number().int().min(0).max(100),evidence:z.string().max(1000).default('')});
-export const contentSchema=z.discriminatedUnion('type',[z.object({type:z.literal('tracker'),rows:z.array(row).max(500)}),z.object({type:z.literal('html'),source:z.string().max(500000)}),z.object({type:z.literal('text'),source:z.string().max(500000)})]);
+export const contentSchema=z.discriminatedUnion('type',[z.object({type:z.literal('tracker'),rows:z.array(row).max(500)}),z.object({type:z.literal('html'),source:z.string().max(2000000)}),z.object({type:z.literal('text'),source:z.string().max(2000000)})]);
 export const inputSchema=z.object({content:contentSchema,summary:z.string().max(2000).default(''),evidence:z.array(z.string().max(1000)).max(40).default([]),baseVersionId:z.string().nullable(),origin:z.enum(['manual','claude','import','restore']).default('manual')});
 export const projectSchema=z.object({name:text,description:z.string().max(1000).default(''),context:z.array(z.object({label:text,value:z.string().max(1000),kind:z.enum(['repository','folder','document','instruction'])})).max(30).default([]),members:z.array(z.string()).max(100).default([]),memberPermissions:z.record(z.string(),permissionSchema).optional()});
 const sanitizeContent=c=>{if(c.type==='tracker'){if(new Set(c.rows.map(r=>r.id)).size!==c.rows.length)fail(400,'Each tracker row needs a unique ID');for(const r of c.rows){if((r.status==='Complete')!==(r.progress===100))fail(400,'Complete status must match 100% progress');if(r.status==='Not started'&&r.progress!==0)fail(400,'Not started rows must have 0% progress')}}return c};
@@ -42,7 +43,7 @@ CREATE INDEX IF NOT EXISTS activity_project ON activity(project_id,created);`);
   this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL");
   // Soft delete: a non-null `deleted` timestamp hides the row everywhere but keeps it recoverable.
   for(const t of ['projects','artifacts','versions'])if(!this.all('PRAGMA table_info('+t+')').some(c=>c.name==='deleted'))this.db.exec('ALTER TABLE '+t+' ADD COLUMN deleted TEXT');
-  installFeatures(this);installOAuthTables(this);installCollab(this);
+  installFeatures(this);installOAuthTables(this);installCollab(this);installShares(this);
   if(!this.get('SELECT id FROM users LIMIT 1')){if(demo)this.seed();else{if(!adminPassword||adminPassword.length<12)throw new Error('Set ADMIN_PASSWORD (12+ characters) before initializing a non-demo database');this.addUser({name:'Manager',email:adminEmail,role:'manager',password:adminPassword})}}
  }
  get(sql,...args){return this.db.prepare(sql).get(...args)}

@@ -19,3 +19,27 @@ test('import HTML, submit, publish, restore as new draft',async()=>{const r=awai
 test('integration token scope, protocol handshake and real MCP read/draft/submit',async()=>{token=(await req('/tokens',employee,'POST',{label:'MCP test'})).data.token;assert.equal((await req('/projects',null,'GET',null,token)).status,200);assert.equal((await req('/tokens',null,'GET',null,token)).status,403);const client=new Client({name:'test',version:'1.0.0'});const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+token}}});await client.connect(transport);const list=await client.listTools();assert(list.tools.some(t=>t.name==='create_draft'));assert(!list.tools.some(t=>t.name.includes('publish')));const p=await client.callTool({name:'list_projects',arguments:{}});assert.equal(JSON.parse(p.content[0].text).length,1);const d=await client.callTool({name:'get_artifact',arguments:{artifactId:'hephestia-tracker'}});const detail=JSON.parse(d.content[0].text);const result=await client.callTool({name:'create_draft',arguments:{artifactId:'hephestia-tracker',content:detail.published.content,baseVersionId:detail.published.id,summary:'MCP test draft',evidence:['Test only']}});assert(!result.isError,result.content[0].text);const v=JSON.parse(result.content[0].text);assert.equal(v.origin,'claude');const s=await client.callTool({name:'submit_for_review',arguments:{artifactId:'hephestia-tracker',versionId:v.id}});assert.equal(JSON.parse(s.content[0].text).state,'review');await client.close();const tokens=(await req('/tokens',employee)).data;await req('/tokens/'+tokens[0].id,employee,'DELETE');assert.equal((await req('/projects',null,'GET',null,token)).status,401)});
 test('manager integration token cannot approve',async()=>{const t=(await req('/tokens',manager,'POST',{label:'manager token'})).data.token;const q=(await req('/reviews',manager)).data[0];assert.equal((await req('/artifacts/'+q.artifact_id+'/versions/'+q.id+'/review',null,'POST',{action:'approve'},t)).status,403)});
 test('database survives close and reopen',()=>{const dir=mkdtempSync(join(tmpdir(),'fixl-db-'));const f=join(dir,'test.sqlite');let s=new Store(f);const user=s.publicUser(s.get("SELECT * FROM users WHERE id='harish'"));const created=s.createArtifact(user,'hephestia','Persistence test',{type:'text',source:'saved content'});s.close();s=new Store(f);assert.equal(s.version(user,created.artifact.id,created.version.id).content.source,'saved content');s.close();rmSync(dir,{recursive:true,force:true})});
+
+test('a document up to 2 MB imports, and anything larger is refused at both ends',async()=>{
+ // The old cap was 500 KB, which turned away ordinary saved web pages.
+ const big='<!doctype html><title>Big</title><p>'+'x'.repeat(1_500_000)+'</p>';
+ const ok=await req('/artifacts',manager,'POST',{projectId:'hephestia',title:'Large import',content:{type:'html',source:big}});
+ assert.equal(ok.status,201,'a 1.5 MB document must import');
+ const back=await req('/artifacts/'+ok.data.artifact.id+'/versions/'+ok.data.version.id,manager);
+ assert.equal(back.data.content.source.length,big.length,'it comes back whole');
+
+ // Past the cap the schema refuses it rather than storing a truncated document.
+ const huge='<!doctype html><p>'+'x'.repeat(2_200_000)+'</p>';
+ const no=await req('/artifacts',manager,'POST',{projectId:'hephestia',title:'Too large',content:{type:'html',source:huge}});
+ assert.equal(no.status,400,'past 2 MB must be refused');
+});
+
+test('an integration token cannot create or read share links',async()=>{
+ // Sharing publishes a document outside the app, so it stays a session-only action,
+ // exactly like publishing. The allowlist in the auth middleware enforces this.
+ // Mint a fresh token: an earlier test deactivates an account, which revokes tokens.
+ const t=(await req('/tokens',manager,'POST',{label:'share scope test'})).data.token;
+ assert.equal((await req('/projects',null,'GET',null,t)).status,200,'the token itself works');
+ assert.equal((await req('/artifacts/hephestia-tracker/shares',null,'POST',{},t)).status,403);
+ assert.equal((await req('/artifacts/hephestia-tracker/shares',null,'GET',undefined,t)).status,403);
+});
