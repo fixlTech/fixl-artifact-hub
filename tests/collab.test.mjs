@@ -153,3 +153,22 @@ test('trash: empty trash clears every remaining item',async()=>{
  assert.equal(after.projects.length+after.artifacts.length+after.versions.length,0);
  assert.equal((await req('/artifacts/hephestia-tracker',harish)).status,200,'live items are untouched');
 });
+
+test('deleting a user is allowed only for an account that has created nothing, never yourself or the last manager',async()=>{
+ // An employee cannot delete anyone.
+ assert.equal((await req('/users/'+narendra.user.id,harish,'DELETE')).status,403);
+ // A manager cannot delete their own account.
+ assert.equal((await req('/users/'+mgr.user.id,mgr,'DELETE')).status,400);
+ // An account that authored documents keeps its history; deactivate it instead.
+ const owns=await req('/users/'+harish.user.id,mgr,'DELETE');
+ assert.equal(owns.status,409);
+ assert.match(owns.data.error,/created documents/);
+ // A freshly created account owns nothing, so it can be removed outright.
+ const made=await req('/users',mgr,'POST',{name:'Spare',email:'spare@example.com',password:'a-long-enough-password',role:'manager'});
+ assert.equal(made.status,201);
+ assert.equal((await req('/users/'+made.data.id,mgr,'DELETE')).status,200);
+ assert.ok(!(await req('/users',mgr)).data.some(u=>u.id===made.data.id),'the account is gone from the directory');
+ // Removing it must not have taken the last manager with it.
+ assert.ok((await req('/users',mgr)).data.some(u=>u.role==='manager'&&u.active));
+ assert.equal((await req('/users/'+made.data.id,mgr,'DELETE')).status,404);
+});
