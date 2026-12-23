@@ -172,3 +172,21 @@ test('deleting a user is allowed only for an account that has created nothing, n
  assert.ok((await req('/users',mgr)).data.some(u=>u.role==='manager'&&u.active));
  assert.equal((await req('/users/'+made.data.id,mgr,'DELETE')).status,404);
 });
+
+test('deleting a user also clears the OAuth tokens hanging off their connector grants',async()=>{
+ // A real manager had set up the Claude connector, so their grant had access and
+ // refresh rows pointing at it. Those references are NO ACTION, so deleting the
+ // user failed on a foreign key until the children were cleared first.
+ const made=await req('/users',mgr,'POST',{name:'Connector User',email:'connector@example.com',password:'a-long-enough-password',role:'employee'});
+ assert.equal(made.status,201);
+ const now=Date.now(),later=now+3600000;
+ store.run('INSERT INTO oauth_clients(id,metadata) VALUES(?,?)','client-1',JSON.stringify({client_name:'Claude'}));
+ store.run('INSERT INTO oauth_grants(id,client_id,user_id,created,expires,revoked,resource) VALUES(?,?,?,?,?,0,?)','grant-1','client-1',made.data.id,new Date(now).toISOString(),later,'https://example.test/mcp');
+ store.run('INSERT INTO oauth_access(hash,grant_id,expires) VALUES(?,?,?)','hash-a','grant-1',later);
+ store.run('INSERT INTO oauth_refresh(hash,grant_id,expires,used) VALUES(?,?,?,0)','hash-r','grant-1',later);
+
+ assert.equal((await req('/users/'+made.data.id,mgr,'DELETE')).status,200);
+ assert.equal(store.get('SELECT count(*) n FROM oauth_grants WHERE user_id=?',made.data.id).n,0);
+ assert.equal(store.get("SELECT count(*) n FROM oauth_access WHERE grant_id='grant-1'").n,0);
+ assert.equal(store.get("SELECT count(*) n FROM oauth_refresh WHERE grant_id='grant-1'").n,0);
+});
