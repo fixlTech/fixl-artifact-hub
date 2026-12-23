@@ -10,6 +10,8 @@ import {createMcp} from './mcp.mjs';
 import * as features from './features.mjs';
 import {configureOAuth,oauthConnections,revokeConnection} from './oauth.mjs';
 import {handleChat} from './chat.mjs';
+import * as collab from './collab.mjs';
+import * as gh from './github.mjs';
 const ROOT=resolve(fileURLToPath(new URL('..',import.meta.url)));
 export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['http://127.0.0.1:5173','http://localhost:5173','http://127.0.0.1:5050','http://localhost:5050'],github={},oauthOptions=null,webhookSecret=null,workerEnabled=false,trustProxy=null,jwtSecret,google={},allowSelfRegistration=false,allowEmployeeProjects=false,allowEmployeePublish=false,ai={}}={}){
  const app=express();app.disable('x-powered-by');if(trustProxy)app.set('trust proxy',trustProxy);app.post('/webhooks/github',express.raw({type:'application/json',limit:'1mb'}),(req,res)=>res.json(features.webhook(store,req.body,req.headers,webhookSecret)));app.use(express.json({limit:'3mb'}));app.use((req,res,next)=>{res.set({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()'});if(req.path.startsWith('/api')||req.path==='/mcp')res.set('Cache-Control','no-store');const origin=req.get('origin');const oauthFlow=req.path==='/mcp'||req.path==='/oauth/consent'||['/token','/register','/revoke','/authorize'].includes(req.path)||req.path.startsWith('/.well-known/');if(origin&&!allowedOrigins.includes(origin)&&!oauthFlow)return res.status(403).json({error:'Origin not allowed'});next()});
@@ -34,7 +36,7 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.patch('/api/me/preferences',(req,res)=>res.json(store.setMode(req.user,req.body.workspaceMode)));
  app.patch('/api/projects/:id/context',(req,res)=>res.json(store.updateContext(req.user,req.params.id,req.body.context)));
  app.get('/api/projects',(req,res)=>res.json(store.projects(req.user)));
- app.get('/api/projects/:id',(req,res)=>res.json(store.projectRecord(store.access(req.user,req.params.id),req.user)));
+ app.get('/api/projects/:id',(req,res)=>{const p=store.projectRecord(store.access(req.user,req.params.id),req.user);res.json({...p,seenBy:collab.seenBy(store,req.params.id,'')})});
  app.post('/api/projects',manager,(req,res)=>res.status(201).json(store.saveProject(req.user,req.body)));
  app.put('/api/projects/:id',manager,(req,res)=>res.json(store.saveProject(req.user,req.body,req.params.id)));
  app.get('/api/users',manager,(req,res)=>res.json(store.all('SELECT * FROM users ORDER BY name').map(u=>store.publicUser(u))));
@@ -42,7 +44,7 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.patch('/api/users/:id',manager,(req,res)=>{const {active}=z.object({active:z.boolean()}).parse(req.body);if(req.params.id===req.user.id)fail(400,'Cannot deactivate your own account');if(!store.get('SELECT id FROM users WHERE id=?',req.params.id))fail(404,'User not found');store.tx(()=>{store.run('UPDATE users SET active=? WHERE id=?',active?1:0,req.params.id);if(!active){store.run('DELETE FROM tokens WHERE user_id=?',req.params.id);store.run('DELETE FROM sessions WHERE user_id=?',req.params.id);store.run('UPDATE oauth_grants SET revoked=1 WHERE user_id=?',req.params.id)}});res.json({ok:true})});
  app.get('/api/artifacts',(req,res)=>res.json(store.artifactList(req.user,typeof req.query.projectId==='string'?req.query.projectId:undefined)));
  app.post('/api/artifacts',(req,res)=>{const {projectId,title,content,origin}=req.body;res.status(201).json(store.createArtifact(req.user,projectId,title,content,origin))});
- app.get('/api/artifacts/:id',(req,res)=>res.json(store.detail(req.user,req.params.id)));
+ app.get('/api/artifacts/:id',(req,res)=>{const d=store.detail(req.user,req.params.id);res.json({...d,seenBy:collab.seenBy(store,d.project.id,req.params.id)})});
  app.get('/api/artifacts/:id/versions/:v',(req,res)=>res.json(store.version(req.user,req.params.id,req.params.v)));
  app.post('/api/artifacts/:id/drafts',(req,res)=>res.status(201).json(store.draft(req.user,req.params.id,req.body)));
  app.put('/api/artifacts/:id/versions/:v',(req,res)=>res.json(store.updateDraft(req.user,req.params.id,req.params.v,req.body)));
@@ -54,6 +56,25 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.post('/api/artifacts/:id/versions/:v/review',manager,(req,res)=>{const {action,note}=z.object({action:z.enum(['approve','changes']),note:z.string().max(2000).default('')}).parse(req.body);res.json(store.review(req.user,req.params.id,req.params.v,action,note))});
  app.post('/api/artifacts/:id/versions/:v/restore',manager,(req,res)=>res.json(store.restore(req.user,req.params.id,req.params.v)));
  app.get('/api/reviews',manager,(req,res)=>res.json(store.queue(req.user)));
+ // ----- Seen-by (view receipts): who opened a project / artifact, and when -----
+ app.post('/api/projects/:id/seen',(req,res)=>res.json(collab.recordProjectView(store,req.user,req.params.id)));
+ app.post('/api/artifacts/:id/seen',(req,res)=>res.json(collab.recordArtifactView(store,req.user,req.params.id)));
+ // ----- Manager trash: soft delete, restore, and permanent delete. Integration tokens cannot reach these. -----
+ app.delete('/api/artifacts/:id',manager,(req,res)=>res.json(store.deleteArtifact(req.user,req.params.id)));
+ app.delete('/api/artifacts/:id/versions/:v',manager,(req,res)=>res.json(store.deleteVersion(req.user,req.params.id,req.params.v)));
+ app.delete('/api/projects/:id',manager,(req,res)=>res.json(store.deleteProject(req.user,req.params.id)));
+ app.get('/api/trash',manager,(req,res)=>res.json(store.trash(req.user)));
+ app.post('/api/trash/:kind/:id/restore',manager,(req,res)=>res.json(store.undelete(req.user,req.params.kind,req.params.id)));
+ // Permanent and irreversible, and only reachable once an item is already in the trash.
+ app.delete('/api/trash/:kind/:id',manager,(req,res)=>res.json(store.purge(req.user,req.params.kind,req.params.id)));
+ app.delete('/api/trash',manager,(req,res)=>res.json(store.emptyTrash(req.user)));
+ // ----- Member-to-member chat: direct messages + group rooms -----
+ app.get('/api/directory',(req,res)=>res.json(collab.directory(store,req.user)));
+ app.get('/api/conversations',(req,res)=>res.json(collab.conversations(store,req.user)));
+ app.post('/api/conversations',(req,res)=>res.status(201).json(collab.startConversation(store,req.user,req.body)));
+ app.get('/api/conversations/:id/messages',(req,res)=>res.json(collab.messages(store,req.user,req.params.id)));
+ app.post('/api/conversations/:id/messages',(req,res)=>res.status(201).json(collab.sendMessage(store,req.user,req.params.id,req.body.body)));
+ app.post('/api/conversations/:id/read',(req,res)=>{collab.markRead(store,req.user,req.params.id);res.json({ok:true})});
  app.get('/api/activity',(req,res)=>res.json(store.activities(req.user)));
  app.get('/api/tokens',(req,res)=>res.json(store.tokens(req.user)));
  app.post('/api/tokens',(req,res)=>res.status(201).json(store.createToken(req.user,req.body.label)));
@@ -65,7 +86,7 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.post('/api/password',(req,res)=>{const data=z.object({current:z.string().max(200),next:z.string().min(12).max(200)}).parse(req.body);features.changePassword(store,req.user,data.current,data.next);web.clear(res);res.json({ok:true})});
  app.get('/api/notifications',(req,res)=>res.json(features.notifications(store,req.user)));
  app.post('/api/notifications/read',(req,res)=>{features.markNotifications(store,req.user,req.body.id);res.json({ok:true})});
- app.get('/api/my-updates',(req,res)=>{const allowed=store.projects(req.user).map(p=>p.id);res.json(store.all('SELECT v.*,a.title artifact_title,a.project_id,p.name project_name,u.name author FROM versions v JOIN artifacts a ON a.id=v.artifact_id JOIN projects p ON p.id=a.project_id JOIN users u ON u.id=v.author_id WHERE v.author_id=? ORDER BY v.updated DESC',req.user.id).filter(v=>allowed.includes(v.project_id)).map(v=>store.versionRecord(v,false)))});
+ app.get('/api/my-updates',(req,res)=>{const allowed=store.projects(req.user).map(p=>p.id);res.json(store.all('SELECT v.*,a.title artifact_title,a.project_id,p.name project_name,u.name author FROM versions v JOIN artifacts a ON a.id=v.artifact_id JOIN projects p ON p.id=a.project_id JOIN users u ON u.id=v.author_id WHERE v.author_id=? AND v.deleted IS NULL AND a.deleted IS NULL AND p.deleted IS NULL ORDER BY v.updated DESC',req.user.id).filter(v=>allowed.includes(v.project_id)).map(v=>store.versionRecord(v,false)))});
  app.get('/api/artifacts/:id/versions/:v/comments',(req,res)=>res.json(features.comments(store,req.user,req.params.id,req.params.v)));
  app.post('/api/artifacts/:id/versions/:v/comments',(req,res)=>res.status(201).json(features.addComment(store,req.user,req.params.id,req.params.v,req.body.body)));
  app.get('/api/artifacts/:id/versions/:v/attachments',(req,res)=>res.json(features.attachments(store,req.user,req.params.id,req.params.v)));
@@ -80,12 +101,21 @@ export function createApp(store,{demo=true,secureCookie=false,allowedOrigins=['h
  app.get('/api/projects/:id/schedules',(req,res)=>res.json(features.schedules(store,req.user,req.params.id)));
  app.put('/api/projects/:id/repositories/:repo/schedule',manager,(req,res)=>res.json(features.saveSchedule(store,req.user,req.params.id,req.params.repo,req.body)));
  app.get('/api/projects/:id/webhooks',(req,res)=>res.json(features.listWebhooks(store,req.user,req.params.id)));
+ // ----- Read-only GitHub browsing (chat "+" picker and Claude's tools). Allowlisted repos only. -----
+ const q=(req,k,d='')=>typeof req.query[k]==='string'?req.query[k]:d;
+ app.get('/api/projects/:id/github/tree',async(req,res)=>res.json(await gh.tree(store,req.user,req.params.id,q(req,'repo'),q(req,'path'),github)));
+ app.get('/api/projects/:id/github/file',async(req,res)=>res.json(await gh.file(store,req.user,req.params.id,q(req,'repo'),q(req,'path'),github)));
+ app.get('/api/projects/:id/github/commits',async(req,res)=>res.json(await gh.commits(store,req.user,req.params.id,q(req,'repo'),github)));
+ app.get('/api/projects/:id/github/pulls',async(req,res)=>res.json(await gh.pulls(store,req.user,req.params.id,q(req,'repo'),q(req,'state','open'),github)));
+ app.get('/api/projects/:id/github/issues',async(req,res)=>res.json(await gh.issues(store,req.user,req.params.id,q(req,'repo'),q(req,'state','open'),github)));
  // Remote MCP is stateless and authenticates every request. Publishing tools are intentionally absent.
  app.post('/mcp',async(req,res)=>{const token=bearer(req),user=store.authToken(token);if(!user){if(oauth)res.set('WWW-Authenticate','Bearer resource_metadata="'+oauth.metadata+'", scope="artifacts"');return res.status(401).json({error:'Personal integration token or authorized OAuth connection required'})};const server=createMcp(async(method,path,body)=>{const r=await fetch('http://127.0.0.1:'+req.socket.localPort+path,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const result=await r.json();if(!r.ok)throw Error(result.error);return result});const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});res.on('close',()=>{transport.close().catch(()=>{});server.close().catch(()=>{})});await server.connect(transport);await transport.handleRequest(req,res,req.body)});
  app.get('/mcp',(_,res)=>res.status(405).end());app.delete('/mcp',(_,res)=>res.status(405).end());
  app.use('/api',(_,res)=>res.status(404).json({error:'API route not found'}));
  const dist=resolve(ROOT,'dist');if(existsSync(dist)){app.use(express.static(dist));app.get(/.*/,(_,res)=>res.sendFile(resolve(dist,'index.html')))}
- app.use((err,req,res,next)=>{if(res.headersSent)return next(err);const validation=err instanceof ZodError;const status=validation?400:(err.status||500);if(status>=500)console.error(err);res.status(status).json({error:validation?err.issues.map(i=>i.path.join('.')+': '+i.message).join('; '):status>=500?'Internal server error':err.message})});return app
+ app.use((err,req,res,next)=>{if(res.headersSent)return next(err);const validation=err instanceof ZodError;const status=validation?400:(err.status||500);if(status>=500)console.error(err);// Messages we raise deliberately (HttpError) are written for the user and stay visible even at
+// 5xx — e.g. "Configure a server-side read-only GITHUB_TOKEN". Unexpected failures stay masked.
+res.status(status).json({error:validation?err.issues.map(i=>i.path.join('.')+': '+i.message).join('; '):(status<500||err instanceof HttpError)?err.message:'Internal server error'})});return app
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const demo=process.env.DEMO_MODE!=='false',host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||5050);if(demo&&!['127.0.0.1','localhost','::1'].includes(host))throw Error('Demo mode must only bind to loopback. Disable DEMO_MODE before remote deployment.');

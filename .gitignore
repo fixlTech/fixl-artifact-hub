@@ -3,3 +3,6 @@ dist/
 data/
 .env
 *.sqlite*
+
+# Internal work log: contains infrastructure and account details, not for the public repo
+WORK-LOG.md

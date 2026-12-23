@@ -52,3 +52,46 @@
 .sidebar::-webkit-scrollbar-thumb:hover{background:#b9bdcc}
 .sidebar::-webkit-scrollbar-track{background:transparent}
 .sidebar-bottom{position:sticky;bottom:0;background:#fcfcfe;z-index:2}
+
+/* ---- Seen-by (view receipts) ---- */
+.seen-by h3{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+
+/* ---- Manager team board: one column per member ---- */
+.team-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(258px,1fr);gap:14px;overflow-x:auto;align-items:start;padding-bottom:10px}
+.board-col{display:flex;flex-direction:column;min-height:150px}
+.board-cards{display:flex;flex-direction:column;gap:8px;padding:10px}
+.board-card{display:flex;flex-direction:column;gap:3px;text-align:left;border:1px solid var(--border);background:#fff;border-radius:8px;padding:10px}
+.board-card:hover{border-color:var(--accent);background:#fbfbff}
+.board-card b{font-size:13px;line-height:1.35}
+.board-card-meta{display:flex;gap:6px;flex-wrap:wrap;margin:3px 0}
+.board-empty{padding:10px 2px}
+
+/* ---- Member-to-member chat ---- */
+.chat-layout{display:grid;grid-template-columns:282px 1fr;gap:14px;align-items:start}
+.chat-list{max-height:70vh;overflow-y:auto}
+.convo-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);background:transparent;padding:10px 12px}
+.convo-row:hover{background:#f6f6fa}
+.convo-row.chosen{background:var(--accent-light)}
+.convo-row>div{min-width:0;flex:1}
+.convo-row b{display:block;font-size:13px}
+.convo-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-thread{display:flex;flex-direction:column;height:70vh}
+.thread-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#fafbfd}
+.check-row{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px}
+@media(max-width:900px){.chat-layout{grid-template-columns:1fr}.chat-thread{height:58vh}.team-board{grid-auto-columns:minmax(230px,1fr)}}
+
+/* ---- Chat "+" GitHub picker ---- */
+.chat-compose{border-top:1px solid #eef0f5}
+.chat-compose .chat-input{border-top:0}
+.chat-picker{position:absolute;left:10px;right:10px;bottom:68px;max-height:330px;overflow-y:auto;background:#fff;border:1px solid #dde0eb;border-radius:12px;box-shadow:0 12px 32px rgba(20,24,59,.18);z-index:5}
+.picker-head{display:flex;align-items:center;justify-content:space-between;padding:9px 10px 7px 12px;border-bottom:1px solid #eef0f5;position:sticky;top:0;background:#fff}
+.picker-list{padding:5px}
+.picker-list .muted{padding:8px 10px}
+.picker-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;padding:7px 9px;border-radius:7px;font-size:13px;color:#2a2f45}
+.picker-row:hover{background:#f2f2f8}
+.picker-row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-sep{font-size:11px;font-weight:650;color:var(--muted);padding:8px 9px 3px;text-transform:uppercase;letter-spacing:.4px}
+.attach-chips{display:flex;flex-wrap:wrap;gap:5px;padding:9px 12px 0}
+.attach-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;background:#eef0f5;color:#454b60;border-radius:6px;padding:3px 4px 3px 7px;max-width:100%}
+.attach-chip button{border:0;background:transparent;color:#737a90;font-size:14px;line-height:1;padding:0 3px}
+.attach-chip button:hover{color:#b53641}
