@@ -24,7 +24,8 @@ function boot(dbPath){
     p.stdout.on('data',d=>{out+=d;if(/listening|http:\/\//i.test(out))finish(true)});
     p.stderr.on('data',d=>{out+=d});
     p.on('exit',()=>finish(false));
-    setTimeout(()=>finish(/listening|http:\/\//i.test(out)),8000).unref();
+    // Cold module loading alone can take 10s+ on a slow disk or a fresh CI cache; this only caps a hang.
+    setTimeout(()=>finish(/listening|http:\/\//i.test(out)),60000).unref();
   });
 }
 

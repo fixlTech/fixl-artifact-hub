@@ -22,6 +22,28 @@ For a central backend replace FIXL_URL with its actual HTTPS origin, retaining t
 
 6. Back in Fixl, open the artifact, refresh version history and inspect the draft. Submit manually or tell Claude to submit after review. Manager signs in separately, reviews and publishes.
 
+#### Quick start in Claude Code or the VS Code extension (no token, nothing to install)
+The repository contains `.mcp.json`, and a Fixl server running on your own computer switches its sign-in connection on by itself. So:
+1. Start Fixl (`npm start`, or `npm run server`).
+2. Open the project folder in Claude Code or the VS Code extension and approve the `fixl-artifacts` server when asked.
+3. Run `/mcp`, choose `fixl-artifacts` and select **Authenticate**. A browser tab opens on Fixl. If you are already signed in to Fixl you click **Authorize**; otherwise you sign in with your Fixl email and password. Your Claude password is never involved.
+
+That is all. Claude refreshes the connection on its own, and each person's connection is separate. To disconnect, use Integrations in Fixl. Outside this folder, run once: `claude mcp add --transport http fixl-artifacts http://127.0.0.1:5050/mcp`.
+
+How it works: Claude Code finds the sign-in details from the server, registers itself, and receives the result on a short-lived local port on your own computer (the standard way desktop apps sign in). The signing key is created once and stored in `data/oauth.key` next to the database; set `OAUTH_LOCAL=false` to turn the local connection off. The personal token under Integrations still works for scripts and clients that cannot sign in.
+
+#### What Claude can do
+| Need | Tools |
+|---|---|
+| Find and read | `list_projects`, `list_artifacts`, `get_artifact`, `get_version`, `read_content`, `search_content` |
+| Edit | `patch_artifact` (exact find/replace on HTML or text, without resending the document), `create_draft`, `update_draft` (trackers, or a full rewrite) |
+| Review loop | `submit_for_review`, `recall_submission`, `list_comments`, `add_comment`; the reviewer's note is in `get_version` |
+| History | `restore_version` (makes a new draft), `name_version` |
+
+Documents can be up to 2 MB, more than Claude can hold, so `get_artifact` and `get_version` return a preview of a large HTML or text document. Page through it with `read_content`, locate text with `search_content`, and change it with `patch_artifact`. Write tools reply with the size of what was saved, not a copy of it. Trackers are always returned whole because every row is needed to edit one.
+
+Claude works with the same access as the person whose token it uses, including documents shared with them by email. It can never publish, approve, delete, share or manage tokens: publishing needs a person signed in to the web app.
+
 ### B. Claude web and organization OAuth (after HTTPS rollout)
 **This is the intended workflow for all ten employees.** Hosted OAuth is implemented and tested with a local MCP SDK client and simulated consent. It has not been validated against an actual Claude web account or deployed.
 
@@ -46,6 +68,10 @@ Store the key as OAUTH_ENCRYPTION_KEY in the host secret store. Never share it i
 8. Revoke a connection in Fixl Integrations, or disconnect from Claude. Fixl grant revocation invalidates its access and refresh tokens. Account deactivation/password change revokes existing tokens. Fixl grants have a 30-day absolute lifetime and access tokens expire after at most one hour; refreshed tokens rotate.
 
 For an eligible individual account that supports custom API-key connectors, the personal Fixl token may also be usable as Authorization: Bearer against the hosted /mcp endpoint. Do not use a shared organization connector key; per-user OAuth is the intended hosted arrangement.
+
+Claude Code and the VS Code extension connect to a hosted Fixl the same way, with no token: `claude mcp add --transport http fixl-artifacts https://YOUR_DOMAIN/mcp`, then `/mcp` and **Authenticate**. They receive the result on a loopback address on the person's own computer, which Fixl accepts on any port by default. Set `OAUTH_ALLOW_LOOPBACK=false` to allow only the addresses in `OAUTH_REDIRECT_URIS`, which also stops Claude Code from connecting.
+
+A person already signed in to Fixl in their browser approves with one click, which also covers accounts that sign in with Google and have no password. Connections last up to 30 days and renew themselves while in use.
 
 ## What is sent to Claude?
 - Assigned project references and artifact content, including published versions and visible drafts.

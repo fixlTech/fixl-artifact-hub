@@ -27,6 +27,10 @@ services:
         value: /app/data/production.sqlite
       - key: SECURE_COOKIE
         value: "true"
+      # Render terminates TLS in one proxy hop. Without this every visitor shares the proxy's IP,
+      # so the per-IP login/sign-up limits would be shared by everyone.
+      - key: TRUST_PROXY
+        value: "1"
       - key: NODE_ENV
         value: production
       # --- app secrets (set in dashboard) ---
