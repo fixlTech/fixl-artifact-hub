@@ -75,6 +75,10 @@ export function createAi(store, opts = {}) {
   const writeConfig = c => store.run("INSERT INTO ai_settings(key,value) VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(c));
   const allProviders = () => [...envProviders.map(p => ({...p, keyEnc: undefined})), ...readConfig().providers];
   const keyOf = p => p.env ? p.key : (p.keyEnc ? unseal(p.keyEnc) : '');
+  // A stored key that will not decrypt is NOT the same as no key at all: it means
+  // AI_SETTINGS_KEY changed (or the generated ai.key was lost with the container), and
+  // the manager has to be told that rather than shown "not set up yet".
+  const keyBroken = p => !p.env && !!p.keyEnc && !keyOf(p);
   // A provider can be used when it has a key, or (for OpenAI-compatible servers) a custom address, e.g. a local model that needs none.
   const usable = p => p.models?.length && (keyOf(p) || (p.kind === 'openai' && p.baseUrl));
 
@@ -111,7 +115,7 @@ export function createAi(store, opts = {}) {
       const cfg = readConfig();
       return {
         enabled: cfg.enabled, defaultModel: cfg.defaultModel, fallbackModel: cfg.fallbackModel, limits: cfg.limits,
-        providers: allProviders().map(p => ({id: p.id, label: p.label, kind: p.kind, baseUrl: p.baseUrl || '', env: !!p.env, keySet: !!keyOf(p), models: p.models}))
+        providers: allProviders().map(p => ({id: p.id, label: p.label, kind: p.kind, baseUrl: p.baseUrl || '', env: !!p.env, keySet: !!keyOf(p), keyBroken: keyBroken(p), models: p.models}))
       };
     },
     saveConfig(input) {

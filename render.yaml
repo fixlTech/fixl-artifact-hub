@@ -42,6 +42,14 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS     # final https URL, e.g. https://fixl-artifact-hub.onrender.com
         sync: false
+      # Encrypts the provider keys a manager saves in Settings -> AI. REQUIRED here: there is no
+      # persistent disk, so the file the server would otherwise generate is lost on every restart
+      # and saved keys stop decrypting. 64 hex chars.
+      - key: AI_SETTINGS_KEY
+        sync: false
+      # Optional: a provider supplied by the server instead of through Settings -> AI.
+      - key: ANTHROPIC_API_KEY
+        sync: false
       # --- Litestream object storage (set in dashboard; enables persistence) ---
       - key: LITESTREAM_BUCKET
         sync: false

@@ -105,8 +105,10 @@ export async function refine(req, {store, ai}, body) {
   if (focusRaw.length > MAX_FOCUS) throw httpError(413, 'The selected passage is too long. Select a smaller part.');
   const artifactId = typeof body?.artifactId === 'string' ? body.artifactId : '';
   if (!ai.available()) throw httpError(503, 'The AI assistant is not set up yet. A manager can add a provider and key in Settings \u2192 AI.');
-  const scope = store.get('SELECT a.id,a.title,a.type,a.project_id FROM artifacts a WHERE a.id=? AND a.deleted IS NULL', artifactId);
-  if (!scope) throw httpError(404, 'Artifact not found');
+  // Authorized BEFORE the project's AI policy is read or the caller's quota is spent. The raw
+  // row lookup this replaces answered for any signed-in account, so the replies told apart
+  // "no such document" from "exists, and here is whether AI is on for its project".
+  const scope = store.artifact(req.user, artifactId);
   const policy = ai.projectPolicy(scope.project_id);
   if (!policy.enabled) throw httpError(403, 'AI is turned off for this project.');
   const picked = ai.pick(body?.model, policy.model);
