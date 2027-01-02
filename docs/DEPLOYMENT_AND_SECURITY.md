@@ -20,7 +20,9 @@ Create .env in private storage (see .env.example):
 - OAUTH_ENCRYPTION_KEY=<64 hexadecimal chars>
 - OAUTH_REDIRECT_URIS=https://claude.ai/api/mcp/auth_callback
 - ALLOWED_ORIGINS=<actual HTTPS origin>
-- TRUST_PROXY=<only the trusted proxy address/subnet; do not set broad trust>
+- TRUST_PROXY=<only the trusted proxy address/subnet, or a hop count such as 1; do not set broad trust>. Behind a proxy, leaving this unset makes every visitor share one IP, so the login rate limit locks everyone out together.
+- CHAT_MESSAGES_PER_HOUR=<per-user in-app AI allowance, default 30; managers can change it under AI settings>
+- AI_SETTINGS_KEY=<64 random hex characters; encrypts AI provider keys saved under AI settings. Keep it with your other secrets; if it changes, saved keys must be re-entered>
 - DB_PATH=<persistent data path>
 
 Use Dockerfile/compose.yaml or Node directly. Compose binds 5050 to host loopback only; the proxy must be configured separately. Docker/Compose definitions are supplied but were not run in this environment. Do not deploy without confirming secrets, volumes, TLS, proxy IP/rate-limit behavior and a recovery exercise. CI workflow is supplied but has not run on a GitHub repository.

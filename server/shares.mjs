@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS shares_artifact ON shares(artifact_id);`);
 
 // Sharing sends a document outside the app, so it is limited to a manager or the
 // person who created the artifact - not to everyone who can merely read it.
-function gate(store,user,artifactId){
+export function gate(store,user,artifactId){
  const a=store.artifact(user,artifactId);
  if(user.role!=='manager'&&a.created_by!==user.id)fail(403,'Only a manager or the person who created this document can share it');
  return a;

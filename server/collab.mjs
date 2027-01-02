@@ -70,7 +70,8 @@ export function startConversation(store,user,input){
  if(members.size<2)fail(400,'Add at least one other member');
  return store.tx(()=>{const id=uid();store.run('INSERT INTO conversations VALUES(?,?,?,?,?)',id,'group',title,user.id,now());for(const m of members)store.run('INSERT INTO conversation_members VALUES(?,?)',id,m);return conversation(store,user,id)});
 }
-export function messages(store,user,id){convoAccess(store,user,id);return store.all('SELECT m.id,m.sender_id,m.body,m.created,u.name sender FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created',id)}
+// Only the most recent 500 messages are returned, so a long-running room does not grow every poll.
+export function messages(store,user,id){convoAccess(store,user,id);return store.all('SELECT * FROM (SELECT m.id,m.sender_id,m.body,m.created,u.name sender FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created DESC LIMIT 500) ORDER BY created',id)}
 export function sendMessage(store,user,id,body){
  convoAccess(store,user,id);body=msgText.parse(body);
  return store.tx(()=>{const mid=uid();const t=now();store.run('INSERT INTO messages VALUES(?,?,?,?,?)',mid,id,user.id,body,t);

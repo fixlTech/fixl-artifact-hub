@@ -38,6 +38,7 @@ For development: run `npm run server` in one terminal and `npm run dev` in anoth
 ## New in V0.2
 - Per-user hosted OAuth server (authorization code, S256 PKCE, allowlisted callbacks, encrypted client registration, rotating refresh tokens, scoped access, connection revocation).
 - GitHub repository branch registration, read-only commit evidence snapshots, signed push webhooks, optional durable scheduled evidence refresh.
+- Built-in AI (no per-person setup): **Refine with AI** on each document (propose, review before/after, save as a labelled draft) and an in-app assistant, working with Anthropic or any OpenAI-compatible model, with keys, limits, usage and per-project switches under **AI settings**. See `docs/AI_ADMIN_GUIDE.md`.
 - Version comments, in-app notification inbox, supporting file attachments carried into new versions, personal update request list, password-change session/token revocation.
 - Docker/Compose, CI workflow, backup integrity check.
 
@@ -45,6 +46,12 @@ See docs/CLAUDE_CONNECTION_GUIDE.md and docs/DEPLOYMENT_AND_SECURITY.md for exac
 
 ## What works
 - Manager: portfolio, project creation and employee assignment, context configuration, team accounts/deactivation, review queue, before/after comparison, change requests, approval and publication, history restore as a new draft.
+- Bulk import: **Create artifact** opens straight on **Choose files / Choose a whole folder**, with no format to pick first. Any file type is accepted (up to 2 MB each, 100 files and 50 MB per import) and each file becomes its own draft.
+  - **Converted to an HTML preview, original attached:** PDF (each page drawn as an image, so the look is identical and the text stays searchable), Word `.docx`, Excel `.xlsx/.xlsm/.xls/.ods` (one table per sheet, merged cells and number formats kept), Markdown, CSV/TSV, images, and any readable text or code (shown exactly as written). Pages use relative units (`em`, `%`) and fluid images and tables, so they scale with the preview width, and contain no scripts.
+  - **Kept as they are:** `.html` files, and JSON shaped like a tracker (which becomes a tracker).
+  - **No converter (for example `.pptx`, archives, audio):** imported as a draft with the original on its Attachments tab. A file whose conversion fails is imported the same way, with the reason shown.
+  - Word conversion keeps structure (headings, lists, tables, emphasis, images) but not exact fonts, colours or page layout; Excel keeps values and merges but not cell colours; a long PDF is shrunk or cut to its first pages to fit the 2 MB page limit (the full file is attached).
+  - Titles are editable in the review list; hidden files (.env, .git) and `node_modules` are never read; a retry only redoes the failures.
 - Employee: assigned projects only, artifact import/creation, preview, source/data view, editable tracker drafts, review submission, version history, and manager feedback.
 - Artifact types: structured JSON trackers, self-contained HTML and plain text/Markdown source. Download the original content and share a stable private artifact link; independent records persist on server restarts.
 - HTML is displayed in an opaque-origin sandbox with scripts **disabled by default**. Trusted scripts can be enabled per preview with a warning. External resources, requests and forms are restricted by CSP, not a comprehensive hostile-code isolation guarantee (frame navigation is still possible). Do not enable scripts for untrusted artifacts. Arbitrary React/JSX builds and dependency bundling are not implemented.

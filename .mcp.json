@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fixl-artifacts": {
+      "type": "http",
+      "url": "${FIXL_URL:-http://127.0.0.1:5050}/mcp"
+    }
+  }
+}
