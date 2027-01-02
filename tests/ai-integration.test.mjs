@@ -305,6 +305,31 @@ test('Refine: a selected passage limits the change to that passage',async()=>{
  assert.match(calls[2].messages.at(-1).content[0].content,/outside the selected passage/);
 });
 
+// People copy the passage out of the rendered preview, so it arrives without markup and with
+// collapsed spacing. That used to miss the exact-match test and leave the change unscoped,
+// while the form still promised "The AI will change nothing outside it".
+test('Refine: a passage copied from the preview is still held to its place',async()=>{
+ const id=await publish('Preview copy',html('<p>Q3 target: 5</p><p>Q3 review: Friday</p>'));
+ script(
+  use('propose_edits',{replacements:[{find:'Q3 review: Friday',replace:'Q4 review: Friday'}],explanation:'outside'}),
+  use('propose_edits',{replacements:[{find:'Q3 target: 5',replace:'Q3 target: 8'}],explanation:'ok'}));
+ const r=await req('/ai/refine',har,'POST',{artifactId:id,instruction:'raise the target to 8',selection:'Q3 target:  5'});
+ assert.equal(r.status,200);
+ assert.deepEqual(r.data.items.map(x=>x.replace),['Q3 target: 8']);
+ assert.match(calls[1].messages.at(-1).content[0].content,/outside the selected passage/,'an edit elsewhere is refused even though the passage came in without its markup');
+});
+
+test('Refine: a passage that cannot be pinned down is refused, not silently widened',async()=>{
+ const id=await publish('Unpinnable',html('<p>Q3 target: 5</p><p>Q3 target: 5</p>'));
+ script();
+ const missing=await req('/ai/refine',har,'POST',{artifactId:id,instruction:'change it',selection:'no such sentence is in this document'});
+ assert.equal(missing.status,400);
+ assert.match(missing.data.error,/could not be found/);
+ const twice=await req('/ai/refine',har,'POST',{artifactId:id,instruction:'change it',selection:'<b>Q3 target: 5</b>'});
+ assert.equal(twice.status,400,'a passage that matches two places is refused as well');
+ assert.equal(calls.length,0,'and the model is never called');
+});
+
 test('Refine: a large document is searched, not pasted into the prompt',async()=>{
  const big='<html><body>'+Array.from({length:3000},(_,i)=>`<p>Row ${i}: status pending</p>`).join('\n')+'</body></html>';
  const id=await publish('Big refine',html(big));

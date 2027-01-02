@@ -205,6 +205,29 @@ test('restoring an old version makes a new draft, for anyone who can edit',async
  assert.equal((await req(`/artifacts/${id}/versions/${d.id}/restore`,editor,'POST')).status,200,'a published version can be restored too');
 });
 
+// A grant is the fallback when the project check fails, and "project is in the trash"
+// fails that check the same way "you are not a member" does.
+test('a grant stops working once the project is in the trash',async()=>{
+ const p=(await req('/projects',mgr,'POST',{name:'Doomed project',description:'',members:[]})).data;
+ const made=(await req('/artifacts',mgr,'POST',{projectId:p.id,title:'Shared then trashed',content:content('<p>shared</p>')})).data;
+ const id=made.artifact.id;
+ assert.equal((await req(`/artifacts/${id}/versions/${made.version.id}/publish`,mgr,'POST')).status,200);
+ for(const [who,level] of [['viewer','view'],['editor','edit'],['deleter','delete']])assert.equal((await share(mgr,who+'@example.com',level,id)).status,200);
+ assert.equal((await req('/artifacts/'+id,viewer)).status,200,'the grant works while the project is live');
+ const pub=await publishedId(id);
+
+ assert.equal((await req('/projects/'+p.id,mgr,'DELETE')).status,200);
+
+ assert.equal((await req('/artifacts/'+id,viewer)).status,404,'a trashed project must not stay readable through a grant');
+ assert.equal((await req(`/artifacts/${id}/drafts`,editor,'POST',{content:content('<p>v2</p>'),baseVersionId:pub,summary:'v2',evidence:[],origin:'manual'})).status,404,'nor writable');
+ assert.equal((await req('/artifacts/'+id,deleter,'DELETE')).status,403,'nor deletable');
+ assert.equal((await req(`/artifacts/${id}/archive`,deleter,'POST')).status,403,'nor archivable');
+ assert.ok(!((await req('/artifacts',viewer)).data||[]).some(a=>a.id===id),'and it is gone from "Shared with you"');
+
+ assert.equal((await req(`/trash/project/${p.id}/restore`,mgr,'POST')).status,200);
+ assert.equal((await req('/artifacts/'+id,viewer)).status,200,'restoring the project brings the shared access back');
+});
+
 // Last, because it uses up the manager's sharing quota for a minute.
 test('sharing by email is rate limited',async()=>{
  let last;for(let i=0;i<40;i++)last=await share(mgr,'viewer@example.com','view');

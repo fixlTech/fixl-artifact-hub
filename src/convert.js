@@ -101,7 +101,10 @@ export function parseDelimited(text,delim){
 function csvToHtml(text,name,delim){
  const first=text.split(/\r?\n/,1)[0]||'';
  if(delim===','&&!first.includes(',')&&first.includes(';'))delim=';';
- const rows=parseDelimited(text,delim),cols=Math.max(1,...rows.map(r=>r.length));
+ const rows=parseDelimited(text,delim);
+ // Counted with a loop, not Math.max(...rows.map(...)): a big CSV is one argument
+ // per row, and a few tens of thousands of rows overflow the call stack.
+ let cols=1;for(const r of rows)if(r.length>cols)cols=r.length;
  const cells=(r,tag)=>'<tr>'+Array.from({length:cols},(_,i)=>'<'+tag+'>'+esc(r[i]??'')+'</'+tag+'>').join('')+'</tr>';
  let shown=rows.length,html;
  const build=n=>page('<div class="scroll"><table>'+(rows.length?'<thead>'+cells(rows[0],'th')+'</thead>':'')+'<tbody>'+rows.slice(1,n).map(r=>cells(r,'td')).join('')+'</tbody></table></div>',{title:name,className:'doc wide',note:n<rows.length?'Showing the first '+(n-1)+' of '+(rows.length-1)+' rows. The full file is attached.':''});

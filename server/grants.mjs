@@ -20,8 +20,11 @@ CREATE INDEX IF NOT EXISTS grants_user ON artifact_grants(user_id);`);
 }
 
 // 0 when the user has no grant. Managers never need one.
+// A grant is only worth anything while the document and its project are both out
+// of the trash: callers fall back to this when the project check fails, so a
+// trashed project must not keep handing access to the people it was shared with.
 export function levelOf(store,user,artifactId){
- return store.get('SELECT g.level FROM artifact_grants g JOIN users u ON u.id=g.user_id WHERE g.artifact_id=? AND g.user_id=? AND u.active=1',artifactId,user.id)?.level||0;
+ return store.get('SELECT g.level FROM artifact_grants g JOIN users u ON u.id=g.user_id JOIN artifacts a ON a.id=g.artifact_id JOIN projects p ON p.id=a.project_id WHERE g.artifact_id=? AND g.user_id=? AND u.active=1 AND a.deleted IS NULL AND p.deleted IS NULL',artifactId,user.id)?.level||0;
 }
 
 const body=z.object({email:z.string().trim().toLowerCase().max(254).email('Enter a valid email address'),level:z.enum(['view','edit','modify','delete'])});

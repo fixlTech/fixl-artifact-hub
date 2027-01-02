@@ -46,6 +46,16 @@ test('CSV and TSV become tables; quotes, commas, line breaks and markup are hand
  const t=await conv('t.tsv','a\tb\n1\t2');assert.equal(t.from,'TSV');assert.match(t.html,/<td>2<\/td>/);
 });
 
+// The column count used to be Math.max(1,...rows.map(r=>r.length)) - one argument per
+// row, so a long file blew the call stack and the import silently fell back to "no preview".
+test('a CSV with far more rows than the stack can hold still converts',async()=>{
+ const csv='a,b\n'+Array.from({length:200000},(_,i)=>i+',x').join('\n');
+ const r=await conv('huge.csv',csv);
+ assert.equal(r.from,'CSV');
+ assert.match(r.html,/<th>a<\/th><th>b<\/th>/);
+ assert.match(r.html,/Showing the first /,'it trims to the size budget instead of failing');
+});
+
 test('plain text and code are shown exactly as written, and overlong text is cut to fit',async()=>{
  const src='line one\n    indented <tag> & "quotes"\n\n\tTabbed\n';
  const r=await conv('notes.log',src);
