@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs';
 import {Store,hashToken} from '../server/store.mjs';
 import {createApp} from '../server/index.mjs';
 import {createLimiter} from '../server/ratelimit.mjs';
+import {createAi} from '../server/ai.mjs';
 import {TOOLS} from '../server/chat.mjs';
 
 let store,server,base,mgr,harish;
@@ -103,6 +104,36 @@ test('rate limiter forgets expired windows so its map cannot grow without bound'
  l.hit('fresh');
  assert.ok(l.size<=2,'expired windows are dropped, size='+l.size);
  l.reset('fresh');assert.ok(l.hit('fresh'));
+});
+
+// Pruning only EXPIRED windows left the map unbounded whenever every window was still open.
+// /api/shared/:token is public and keyed on the caller's address, so that is reachable.
+test('rate limiter stays bounded even when every window is still open',async()=>{
+ const max=200,l=createLimiter({limit:5,windowMs:600000,max});
+ for(let i=0;i<max*5;i++)l.hit('addr-'+i);
+ assert.ok(l.size<=max,'size must stay within max, got '+l.size);
+ // It still counts: a key it is currently holding keeps its own window.
+ const k='addr-'+(max*5-1);
+ assert.ok(l.hit(k));assert.ok(l.hit(k));assert.ok(l.hit(k));assert.ok(l.hit(k));
+ assert.ok(!l.hit(k),'the sixth hit in the window is refused');
+});
+
+// unseal() returns '' for every failure, so a key that will not decrypt looked exactly like no
+// key at all and the manager was told "the AI is not set up yet" with the key sitting right there.
+test('a saved provider key that will not decrypt is reported as unreadable, not as missing',()=>{
+ const s=new Store(':memory:');
+ const settings={providers:[{label:'Vendor',kind:'anthropic',apiKey:'sk-secret-value',models:[{id:'some-model'}]}],defaultModel:'',fallbackModel:'',limits:{perHour:10,monthlyTokens:0},enabled:true};
+ const first=createAi(s,{secret:'a'.repeat(64)});
+ first.saveConfig(settings);
+ const saved=first.publicConfig().providers.find(p=>!p.env);
+ assert.equal(saved.keySet,true);
+ assert.equal(saved.keyBroken,false);
+
+ // Same database, different AI_SETTINGS_KEY - what a lost or regenerated key file looks like.
+ const after=createAi(s,{secret:'b'.repeat(64)}).publicConfig().providers.find(p=>!p.env);
+ assert.equal(after.keySet,false,'it cannot be used');
+ assert.equal(after.keyBroken,true,'but the manager is told it is unreadable, not absent');
+ s.close();
 });
 
 test('behind a trusted proxy each client IP gets its own login allowance',async()=>{

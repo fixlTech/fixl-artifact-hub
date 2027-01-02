@@ -205,6 +205,25 @@ test('restoring an old version makes a new draft, for anyone who can edit',async
  assert.equal((await req(`/artifacts/${id}/versions/${d.id}/restore`,editor,'POST')).status,200,'a published version can be restored too');
 });
 
+// The archive list is manager-only and both document lists hide archived documents, so a
+// Delete grant used to let someone hide a document from everyone, themselves included, with no
+// page left that showed it.
+test('archiving is manager-only, and will not strand a submission awaiting review',async()=>{
+ const id=await publish('Archive rules','<p>v1</p>');
+ assert.equal((await share(mgr,'deleter@example.com','delete',id)).status,200);
+ assert.equal((await req(`/artifacts/${id}/archive`,deleter,'POST')).status,403,'a Delete grant is not enough to archive');
+
+ const d=(await req(`/artifacts/${id}/drafts`,mgr,'POST',{content:content('<p>v2</p>'),baseVersionId:await publishedId(id),summary:'v2',evidence:[],origin:'manual'})).data;
+ assert.equal((await req(`/artifacts/${id}/versions/${d.id}/submit`,mgr,'POST')).status,200);
+ const blocked=await req(`/artifacts/${id}/archive`,mgr,'POST');
+ assert.equal(blocked.status,409,'archiving would have hidden the submission from every review list');
+ assert.match(blocked.data.error,/waiting for review/);
+
+ assert.equal((await req(`/artifacts/${id}/versions/${d.id}/recall`,mgr,'POST')).status,200);
+ assert.equal((await req(`/artifacts/${id}/archive`,mgr,'POST')).status,200,'once the submission is settled it archives');
+ assert.equal((await req(`/artifacts/${id}/unarchive`,mgr,'POST')).status,200);
+});
+
 // A grant is the fallback when the project check fails, and "project is in the trash"
 // fails that check the same way "you are not a member" does.
 test('a grant stops working once the project is in the trash',async()=>{

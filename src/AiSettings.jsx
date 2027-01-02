@@ -27,7 +27,7 @@ export default function AiSettings({api,notify}){
    setForm({
     enabled:d.config.enabled,defaultModel:d.config.defaultModel,fallbackModel:d.config.fallbackModel,
     perHour:d.config.limits.perHour,monthlyTokens:d.config.limits.monthlyTokens,
-    providers:d.config.providers.filter(p=>!p.env).map(p=>({id:p.id,label:p.label,kind:p.kind,baseUrl:p.baseUrl,keySet:p.keySet,apiKey:'',clearKey:false,models:showModels(p.models)}))
+    providers:d.config.providers.filter(p=>!p.env).map(p=>({id:p.id,label:p.label,kind:p.kind,baseUrl:p.baseUrl,keySet:p.keySet,keyBroken:p.keyBroken,apiKey:'',clearKey:false,models:showModels(p.models)}))
    });
    setTestModel(m=>m||d.models[0]?.ref||'');setErr('');
   }catch(e){setErr(e.message)}
@@ -81,6 +81,7 @@ export default function AiSettings({api,notify}){
      <label>Address{p.kind==='anthropic'?' (leave empty for Anthropic)':''}<input value={p.baseUrl} placeholder={p.kind==='openai'?'https://…/v1':''} onChange={e=>setProvider(i,{baseUrl:e.target.value})}/></label>
      <label><KeyRound size={13}/> API key{p.keySet&&!p.clearKey?' (saved \u2014 leave empty to keep it)':''}<input type="password" autoComplete="new-password" value={p.apiKey} placeholder={p.keySet?'••••••••••••':p.kind==='openai'?'Not needed for a local model':'Paste the key'} onChange={e=>setProvider(i,{apiKey:e.target.value,clearKey:false})}/></label>
     </div>
+    {p.keyBroken&&<p className="warning" role="status">A key is saved for this provider but the server cannot read it. That happens when <code>AI_SETTINGS_KEY</code> changes, or when it was never set and the server restarted. Set <code>AI_SETTINGS_KEY</code> on the server, then paste the key again here.</p>}
     {p.keySet&&<label className="inline-check"><input type="checkbox" checked={p.clearKey} onChange={e=>setProvider(i,{clearKey:e.target.checked,apiKey:''})}/> Remove the saved key</label>}
     <label>Models <small className="muted">one per line: <code>model-id | Label | max output tokens</code> (label and tokens optional). Check names against the provider's own documentation.</small>
      <textarea rows={Math.max(3,p.models.split('\n').length+1)} value={p.models} onChange={e=>setProvider(i,{models:e.target.value})} spellCheck={false}/></label>

@@ -422,3 +422,29 @@ test('a monthly budget stops further requests once it is used up',async()=>{
   assert.equal((await req('/ai/refine',har,'POST',{artifactId:id,instruction:'change'})).status,429);
  }finally{await set(0)}
 });
+
+// Refine used to read the artifact row with raw SQL, then reveal the project's AI policy and
+// spend the caller's hourly quota, and only authorize afterwards.
+test('Refine: a document you cannot reach answers like opening it does, before any AI work',async()=>{
+ const p=(await req('/projects',mgr,'POST',{name:'Out of reach',description:'',members:[]})).data;
+ const made=(await req('/artifacts',mgr,'POST',{projectId:p.id,title:'Hidden',content:html('<p>secret</p>')})).data;
+ script();
+ const r=await req('/ai/refine',har,'POST',{artifactId:made.artifact.id,instruction:'change it'});
+ const direct=await req('/artifacts/'+made.artifact.id,har);
+ assert.equal(r.status,direct.status,'refine answers exactly like reading the document');
+ assert.equal(r.status,403);
+ assert.doesNotMatch(String(r.data.error),/\bAI\b/,'and says nothing about the project AI setting');
+ assert.equal(calls.length,0,'no model call, so no quota was spent either');
+});
+
+// The private marker that lets the server label AI-written versions is compared with
+// timingSafeEqual, which THROWS when the buffers differ in byte length. Node gives headers back
+// as latin1, so a header of the right character length can still be longer in bytes - that
+// turned a plain refusal into a 500.
+test('a forged AI marker is ignored, not answered with a server error',async()=>{
+ const forged='\u00e9'.repeat(48);
+ const r=await req('/artifacts',mgr,'POST',{projectId:project,title:'Forged marker',content:html('<p>x</p>'),ai:{model:'made-up-model',prompt:'made up'}},{'X-Fixl-Ai':forged});
+ assert.notEqual(r.status,500,'a bad marker must not crash the request');
+ assert.equal(r.status,201);
+ assert.equal(r.data.version.ai_model,null,'and the forged label is dropped');
+});

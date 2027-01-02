@@ -8,7 +8,12 @@ import {randomBytes, timingSafeEqual} from 'node:crypto';
 const TRUST = randomBytes(24).toString('hex');
 export const isTrusted = req => {
   const h = req.get?.('x-fixl-ai');
-  return typeof h === 'string' && h.length === TRUST.length && timingSafeEqual(Buffer.from(h), Buffer.from(TRUST));
+  if (typeof h !== 'string') return false;
+  // Lengths are compared in BYTES, not characters: Node hands headers over as latin1, so a
+  // header of the right character length can still become a longer buffer and make
+  // timingSafeEqual throw, which would surface as a 500 instead of a plain refusal.
+  const got = Buffer.from(h), want = Buffer.from(TRUST);
+  return got.length === want.length && timingSafeEqual(got, want);
 };
 // The `ai` field of a draft body is honoured only on internal AI requests; from anyone else it is dropped.
 export const aiInput = req => {
